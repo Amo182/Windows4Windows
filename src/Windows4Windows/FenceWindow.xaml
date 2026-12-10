@@ -51,6 +51,10 @@
                     </ContextMenu>
                 </Border.ContextMenu>
                 <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
                     <TextBlock x:Name="TitleText"
                                Text="{Binding Title, RelativeSource={RelativeSource AncestorType=Window}}"
                                ToolTip="Double-clic pour renommer"
@@ -67,6 +71,38 @@
                              VerticalContentAlignment="Center"
                              KeyDown="TitleEdit_KeyDown"
                              LostKeyboardFocus="TitleEdit_LostKeyboardFocus" />
+
+                    <!-- Recherche : apparaît quand la zone contient plus d'icônes qu'elle ne peut en afficher. -->
+                    <Grid x:Name="SearchPanel" Grid.Column="1" Width="120" Margin="0,4,6,4" Visibility="Collapsed">
+                        <TextBox x:Name="SearchBox"
+                                 Background="#40000000"
+                                 Foreground="White"
+                                 CaretBrush="White"
+                                 BorderBrush="#55FFFFFF"
+                                 FontSize="12"
+                                 Padding="4,0,18,0"
+                                 VerticalContentAlignment="Center"
+                                 ToolTip="Filtrer les icônes de la zone (Échap pour effacer)"
+                                 PreviewMouseLeftButtonDown="SearchBox_PreviewMouseLeftButtonDown"
+                                 TextChanged="SearchBox_TextChanged"
+                                 KeyDown="SearchBox_KeyDown" />
+                        <TextBlock x:Name="SearchPlaceholder"
+                                   Text="Rechercher…"
+                                   Foreground="#99FFFFFF"
+                                   FontSize="12"
+                                   FontStyle="Italic"
+                                   Margin="7,0,0,0"
+                                   VerticalAlignment="Center"
+                                   IsHitTestVisible="False" />
+                        <TextBlock Text="&#xE721;"
+                                   FontFamily="Segoe MDL2 Assets"
+                                   Foreground="#99FFFFFF"
+                                   FontSize="11"
+                                   Margin="0,0,5,0"
+                                   HorizontalAlignment="Right"
+                                   VerticalAlignment="Center"
+                                   IsHitTestVisible="False" />
+                    </Grid>
                 </Grid>
             </Border>
 
@@ -82,7 +118,8 @@
                            HorizontalAlignment="Center"
                            VerticalAlignment="Center" />
 
-                <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                <ScrollViewer x:Name="ItemsScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
+                              ScrollChanged="ItemsScroll_ScrollChanged">
                     <ItemsControl x:Name="ItemsList" Margin="4">
                         <ItemsControl.ItemsPanel>
                             <ItemsPanelTemplate>
