@@ -48,6 +48,9 @@ namespace Windows4Windows.Models
         /// <summary>Zone repliée sur sa barre de titre (sa hauteur dépliée reste dans <see cref="Height"/>).</summary>
         public bool Collapsed { get; set; }
 
+        /// <summary>Tri des icônes : Ajout (ordre de rangement), Nom, Type ou Date.</summary>
+        public string SortBy { get; set; } = FenceSorts.Added;
+
         /// <summary>Zone « Bureau » qui recueille les icônes non rangées quand le bureau Windows est masqué.</summary>
         public bool IsCatchAll { get; set; }
     }
@@ -101,5 +104,14 @@ namespace Windows4Windows.Models
         public const string Cards = "Cartes";
 
         public static readonly string[] All = { Classic, Acrylic, Minimal, Cards };
+    }
+
+    /// <summary>Tris possibles des icônes d'une zone.</summary>
+    public static class FenceSorts
+    {
+        public const string Added = "Ajout";
+        public const string Name = "Nom";
+        public const string Type = "Type";
+        public const string Date = "Date";
     }
 }

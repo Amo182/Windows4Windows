@@ -454,6 +454,84 @@ namespace Windows4Windows.Services
         }
 
         /// <summary>Retire un élément de sa zone : s'il était rangé, il retourne sur le bureau.</summary>
+        /// <summary>
+        /// Renomme le vrai fichier ou dossier (comme l'Explorateur) et met la zone à jour.
+        /// Renvoie null si tout va bien, sinon le message d'erreur à afficher.
+        /// </summary>
+        public string? RenameItem(string path, string currentDisplayName, string newName)
+        {
+            newName = newName.Trim().TrimEnd('.');
+            if (newName.Length == 0)
+            {
+                return "Le nom ne peut pas être vide.";
+            }
+            if (newName.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0)
+            {
+                return "Un nom de fichier ne peut pas contenir les caractères suivants :\n\\ / : * ? \" < > |";
+            }
+
+            var isFolder = Directory.Exists(path);
+            // Extension masquée (raccourcis .lnk, ou option « extensions masquées » de l'Explorateur) : on la garde.
+            if (!isFolder && !string.Equals(currentDisplayName, Path.GetFileName(path), StringComparison.OrdinalIgnoreCase))
+            {
+                newName += Path.GetExtension(path);
+            }
+
+            var folder = Path.GetDirectoryName(path);
+            if (string.IsNullOrEmpty(folder))
+            {
+                return "Emplacement introuvable.";
+            }
+            var newPath = Path.Combine(folder, newName);
+            if (string.Equals(newPath, path, StringComparison.Ordinal))
+            {
+                return null;
+            }
+            var caseOnly = string.Equals(newPath, path, StringComparison.OrdinalIgnoreCase);
+            if (!caseOnly && (File.Exists(newPath) || Directory.Exists(newPath)))
+            {
+                return $"Un élément nommé « {newName} » existe déjà à cet endroit.";
+            }
+
+            try
+            {
+                if (caseOnly)
+                {
+                    // Changement de majuscules seulement : on passe par un nom temporaire.
+                    var temp = Path.Combine(folder, $"{Guid.NewGuid():N}.w4w-tmp");
+                    MovePath(path, temp, isFolder);
+                    MovePath(temp, newPath, isFolder);
+                }
+                else
+                {
+                    MovePath(path, newPath, isFolder);
+                }
+            }
+            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
+            {
+                Log.Error($"Renommage impossible : {path} -> {newPath}", ex);
+                return ex is UnauthorizedAccessException
+                    ? "Windows refuse de renommer cet élément (droits administrateur nécessaires, par exemple pour le bureau public)."
+                    : $"Renommage impossible : {ex.Message}";
+            }
+
+            Log.Info($"Renommé : {path} -> {newPath}");
+            OnRenamed(path, newPath);
+            return null;
+        }
+
+        private static void MovePath(string from, string to, bool isFolder)
+        {
+            if (isFolder)
+            {
+                Directory.Move(from, to);
+            }
+            else
+            {
+                File.Move(from, to);
+            }
+        }
+
         public void RemoveItem(string path, FenceConfig fence)
         {
             fence.Items.RemoveAll(p => string.Equals(p, path, StringComparison.OrdinalIgnoreCase));
@@ -637,9 +715,20 @@ namespace Windows4Windows.Services
 
         private void OnRenamed(string oldPath, string newPath)
         {
+            // Étapes intermédiaires d'un renommage fait par l'app (changement de majuscules).
+            if (oldPath.EndsWith(".w4w-tmp", StringComparison.OrdinalIgnoreCase) ||
+                newPath.EndsWith(".w4w-tmp", StringComparison.OrdinalIgnoreCase))
+            {
+                return;
+            }
             var fence = _config.Fences.FirstOrDefault(f => f.Items.Contains(oldPath, StringComparer.OrdinalIgnoreCase));
             if (fence == null)
             {
+                // Déjà traité (renommage fait par l'app elle-même) : rien à faire.
+                if (_config.Fences.Any(f => f.Items.Contains(newPath, StringComparer.OrdinalIgnoreCase)))
+                {
+                    return;
+                }
                 OnCreated(newPath);
                 return;
             }

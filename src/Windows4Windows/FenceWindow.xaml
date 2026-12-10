@@ -47,6 +47,12 @@
                     <ContextMenu Opened="TitleMenu_Opened">
                         <MenuItem Header="Renommer la zone…" Click="Rename_Click" />
                         <MenuItem x:Name="ColorMenu" Header="Couleur de la zone" />
+                        <MenuItem x:Name="SortMenu" Header="Trier les icônes par">
+                            <MenuItem Header="Ordre d'ajout" Tag="Ajout" IsCheckable="True" Click="Sort_Click" />
+                            <MenuItem Header="Nom" Tag="Nom" IsCheckable="True" Click="Sort_Click" />
+                            <MenuItem Header="Type" Tag="Type" IsCheckable="True" Click="Sort_Click" />
+                            <MenuItem Header="Date de modification" Tag="Date" IsCheckable="True" Click="Sort_Click" />
+                        </MenuItem>
                         <MenuItem x:Name="CollapseMenuItem" Header="Replier la zone" Click="Collapse_Click" />
                         <MenuItem x:Name="DeleteMenuItem" Header="Supprimer la zone" Click="Delete_Click" />
                         <Separator />
@@ -135,6 +141,7 @@
             </Grid>
 
             <Grid Grid.Row="2" Background="Transparent" AllowDrop="True"
+                  PreviewMouseLeftButtonDown="Content_PreviewMouseLeftButtonDown"
                   DragOver="Content_DragOver" Drop="Content_Drop">
                 <TextBlock x:Name="EmptyHint"
                            Text="Glissez des icônes du bureau ici"
@@ -158,10 +165,20 @@
                                 <WrapPanel />
                             </ItemsPanelTemplate>
                         </ItemsControl.ItemsPanel>
+                        <ItemsControl.ItemContainerStyle>
+                            <!-- L'icône sélectionnée passe au premier plan : son nom complet déborde sur la rangée suivante. -->
+                            <Style TargetType="ContentPresenter">
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding IsSelected}" Value="True">
+                                        <Setter Property="Panel.ZIndex" Value="10" />
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </ItemsControl.ItemContainerStyle>
                         <ItemsControl.ItemTemplate>
                             <DataTemplate>
                                 <Border x:Name="ItemBorder"
-                                        Width="76" Height="76" Margin="2" Padding="2,4" CornerRadius="4"
+                                        Width="76" Height="76" Margin="2" CornerRadius="4"
                                         Background="Transparent"
                                         ToolTip="{Binding DisplayName}"
                                         PreviewMouseLeftButtonDown="Item_PreviewMouseLeftButtonDown"
@@ -170,31 +187,61 @@
                                         <ContextMenu>
                                             <MenuItem Header="Ouvrir" Click="ItemOpen_Click" />
                                             <MenuItem Header="Ouvrir l'emplacement" Click="ItemLocate_Click" />
+                                            <MenuItem Header="Renommer" InputGestureText="F2" Click="ItemRename_Click" />
                                             <Separator />
                                             <MenuItem Header="Retirer de la zone" Click="ItemRemove_Click" />
                                         </ContextMenu>
                                     </Border.ContextMenu>
-                                    <StackPanel>
-                                        <Image Source="{Binding Icon}" Width="32" Height="32"
-                                               HorizontalAlignment="Center" />
-                                        <TextBlock Text="{Binding DisplayName}"
-                                                   Foreground="White"
-                                                   FontSize="12"
-                                                   Margin="0,4,0,0"
-                                                   TextAlignment="Center"
-                                                   TextWrapping="Wrap"
-                                                   TextTrimming="CharacterEllipsis"
-                                                   MaxHeight="32">
-                                            <TextBlock.Effect>
-                                                <DropShadowEffect ShadowDepth="1" BlurRadius="2" Opacity="0.8" />
-                                            </TextBlock.Effect>
-                                        </TextBlock>
-                                    </StackPanel>
+                                    <Grid>
+                                        <Image Source="{Binding Icon}" Width="32" Height="32" Margin="0,4,0,0"
+                                               HorizontalAlignment="Center" VerticalAlignment="Top" />
+                                        <!-- Un Canvas ne coupe pas son contenu : le nom complet peut dépasser de la case. -->
+                                        <Canvas Margin="0,40,0,0">
+                                            <Border x:Name="NameBorder" Width="76" Padding="2,0" CornerRadius="3"
+                                                    Background="Transparent">
+                                                <Grid>
+                                                    <TextBlock x:Name="NameText"
+                                                               Text="{Binding DisplayName}"
+                                                               Foreground="White"
+                                                               FontSize="12"
+                                                               TextAlignment="Center"
+                                                               TextWrapping="Wrap"
+                                                               TextTrimming="CharacterEllipsis"
+                                                               MaxHeight="32">
+                                                        <TextBlock.Effect>
+                                                            <DropShadowEffect ShadowDepth="1" BlurRadius="2" Opacity="0.8" />
+                                                        </TextBlock.Effect>
+                                                    </TextBlock>
+                                                    <TextBox x:Name="NameEdit"
+                                                             Visibility="Collapsed"
+                                                             FontSize="12"
+                                                             TextAlignment="Center"
+                                                             TextWrapping="Wrap"
+                                                             Padding="0"
+                                                             MaxLength="255"
+                                                             IsVisibleChanged="NameEdit_IsVisibleChanged"
+                                                             PreviewKeyDown="NameEdit_PreviewKeyDown"
+                                                             LostKeyboardFocus="NameEdit_LostKeyboardFocus" />
+                                                </Grid>
+                                            </Border>
+                                        </Canvas>
+                                    </Grid>
                                 </Border>
                                 <DataTemplate.Triggers>
                                     <Trigger SourceName="ItemBorder" Property="IsMouseOver" Value="True">
                                         <Setter TargetName="ItemBorder" Property="Background" Value="#33FFFFFF" />
                                     </Trigger>
+                                    <DataTrigger Binding="{Binding IsSelected}" Value="True">
+                                        <Setter TargetName="ItemBorder" Property="Background" Value="#553D8BFD" />
+                                        <Setter TargetName="NameBorder" Property="Background" Value="#E62A64B8" />
+                                        <Setter TargetName="NameText" Property="MaxHeight" Value="Infinity" />
+                                        <Setter TargetName="NameText" Property="TextTrimming" Value="None" />
+                                    </DataTrigger>
+                                    <DataTrigger Binding="{Binding IsRenaming}" Value="True">
+                                        <Setter TargetName="NameText" Property="Visibility" Value="Hidden" />
+                                        <Setter TargetName="NameEdit" Property="Visibility" Value="Visible" />
+                                        <Setter TargetName="NameBorder" Property="Background" Value="Transparent" />
+                                    </DataTrigger>
                                 </DataTemplate.Triggers>
                             </DataTemplate>
                         </ItemsControl.ItemTemplate>

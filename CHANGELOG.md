@@ -3,6 +3,18 @@
 Toutes les évolutions de Windows4Windows, version par version.
 Numérotation **Vx.y.z** : x = version majeure, y = nouvelles fonctionnalités, z = corrections.
 
+## [V0.7.0] - 2026-12-10
+
+### Nouveautés
+- Sélection d'une icône par un clic : elle est mise en surbrillance et son **nom complet** s'affiche,
+  même s'il est long (comme sur le bureau Windows). Clic dans le vide ou Échap pour désélectionner.
+- **Renommer un fichier ou un dossier** depuis une zone : clic sur une icône déjà sélectionnée, touche F2,
+  ou clic droit > « Renommer ». Entrée valide, Échap annule. Le vrai fichier est renommé, comme dans l'Explorateur ;
+  l'extension masquée (raccourcis, par exemple) est conservée.
+- **Tri des icônes** de chaque zone : clic droit sur la barre de titre > « Trier les icônes par » :
+  ordre d'ajout, nom, type ou date de modification. Les dossiers passent en premier. Le tri est mémorisé par zone.
+- Entrée ouvre l'icône sélectionnée.
+
 ## [V0.6.0] - 2026-12-10
 
 ### Nouveautés
