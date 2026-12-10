@@ -1,0 +1,52 @@
+name: Publication
+
+# Se déclenche quand on crée un tag Vx.y.z (ex. : V0.1.0).
+on:
+  push:
+    tags: ["V*.*.*"]
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "8.0.x"
+
+      - name: Vérifier que le tag correspond à la version
+        id: version
+        shell: pwsh
+        run: |
+          [xml]$props = Get-Content Directory.Build.props
+          $v = $props.Project.PropertyGroup.Version.Trim()
+          $tag = "${{ github.ref_name }}"
+          if ($tag -ne "V$v") {
+            Write-Error "Le tag $tag ne correspond pas à la version V$v de Directory.Build.props."
+            exit 1
+          }
+          "version=$v" >> $env:GITHUB_OUTPUT
+
+      - name: Extraire la note de version
+        shell: pwsh
+        run: ./scripts/Get-ReleaseNotes.ps1 -Version ${{ steps.version.outputs.version }} | Out-File -Encoding utf8 release-notes.md
+
+      - name: Compiler le .exe
+        run: >
+          dotnet publish src/Windows4Windows/Windows4Windows.csproj
+          -c Release -r win-x64 --self-contained true
+          -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true
+          -o publish
+
+      - name: Créer la release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $exe = "publish/Windows4Windows-V${{ steps.version.outputs.version }}.exe"
+          Rename-Item publish/Windows4Windows.exe (Split-Path $exe -Leaf)
+          gh release create "${{ github.ref_name }}" $exe --title "Windows4Windows ${{ github.ref_name }}" --notes-file release-notes.md

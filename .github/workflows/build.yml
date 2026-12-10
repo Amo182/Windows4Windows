@@ -1,0 +1,44 @@
+name: Compilation
+
+on:
+  push:
+    branches: ["**"]
+  pull_request:
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "8.0.x"
+
+      - name: Lire la version
+        id: version
+        shell: pwsh
+        run: |
+          [xml]$props = Get-Content Directory.Build.props
+          $v = $props.Project.PropertyGroup.Version.Trim()
+          "version=$v" >> $env:GITHUB_OUTPUT
+
+      - name: Vérifier la note de version
+        shell: pwsh
+        run: ./scripts/Get-ReleaseNotes.ps1 -Version ${{ steps.version.outputs.version }}
+
+      - name: Compiler le .exe
+        run: >
+          dotnet publish src/Windows4Windows/Windows4Windows.csproj
+          -c Release -r win-x64 --self-contained true
+          -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true
+          -o publish
+
+      - name: Renommer avec la version
+        shell: pwsh
+        run: Rename-Item publish/Windows4Windows.exe "Windows4Windows-V${{ steps.version.outputs.version }}.exe"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Windows4Windows-V${{ steps.version.outputs.version }}
+          path: publish/Windows4Windows-V${{ steps.version.outputs.version }}.exe
