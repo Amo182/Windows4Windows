@@ -24,8 +24,8 @@ Ranger ses icônes de bureau dans des zones (dans l'esprit de Fences), gratuitem
 
 - La version est définie à un seul endroit : `Directory.Build.props`.
 - Chaque version a sa section dans [CHANGELOG.md](CHANGELOG.md).
-- Publier une version = créer le tag `Vx.y.z` sur GitHub. La compilation automatique fabrique
-  le `.exe` et crée la release avec la note de version tirée du CHANGELOG.
+- Publier une version : onglet **Actions** > **Publication** > **Run workflow** (ou créer le tag `Vx.y.z`).
+  La compilation fabrique le `.exe` et crée la release avec la note de version tirée du CHANGELOG.
 
 ## Pour les développeurs
 

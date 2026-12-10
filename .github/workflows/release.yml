@@ -1,7 +1,10 @@
 name: Publication
 
-# Se déclenche quand on crée un tag Vx.y.z (ex. : V0.1.0).
+# Deux façons de publier une version :
+# - bouton « Run workflow » dans l'onglet Actions (publie la version de Directory.Build.props) ;
+# - création d'un tag Vx.y.z (ex. : V0.1.1).
 on:
+  workflow_dispatch:
   push:
     tags: ["V*.*.*"]
 
@@ -18,18 +21,27 @@ jobs:
         with:
           dotnet-version: "8.0.x"
 
-      - name: Vérifier que le tag correspond à la version
+      - name: Lire la version
         id: version
         shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           [xml]$props = Get-Content Directory.Build.props
           $v = $props.Project.PropertyGroup.Version.Trim()
-          $tag = "${{ github.ref_name }}"
-          if ($tag -ne "V$v") {
-            Write-Error "Le tag $tag ne correspond pas à la version V$v de Directory.Build.props."
+          $tag = "V$v"
+          if ("${{ github.ref_type }}" -eq "tag" -and "${{ github.ref_name }}" -ne $tag) {
+            Write-Error "Le tag ${{ github.ref_name }} ne correspond pas à la version $tag de Directory.Build.props."
             exit 1
           }
+          gh release view $tag 2>$null
+          if ($LASTEXITCODE -eq 0) {
+            Write-Error "La release $tag existe déjà. Augmentez la version dans Directory.Build.props."
+            exit 1
+          }
+          $global:LASTEXITCODE = 0
           "version=$v" >> $env:GITHUB_OUTPUT
+          "tag=$tag" >> $env:GITHUB_OUTPUT
 
       - name: Extraire la note de version
         shell: pwsh
@@ -47,6 +59,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          $exe = "publish/Windows4Windows-V${{ steps.version.outputs.version }}.exe"
+          $tag = "${{ steps.version.outputs.tag }}"
+          $exe = "publish/Windows4Windows-$tag.exe"
           Rename-Item publish/Windows4Windows.exe (Split-Path $exe -Leaf)
-          gh release create "${{ github.ref_name }}" $exe --title "Windows4Windows ${{ github.ref_name }}" --notes-file release-notes.md
+          gh release create $tag $exe --target "${{ github.sha }}" --title "Windows4Windows $tag" --notes-file release-notes.md
