@@ -3,6 +3,22 @@
 Toutes les évolutions de Windows4Windows, version par version.
 Numérotation **Vx.y.z** : x = version majeure, y = nouvelles fonctionnalités, z = corrections.
 
+## [V0.3.0] - 2026-12-10
+
+### Nouveautés
+- Double-clic sur le nom d'une zone pour la renommer directement (Entrée pour valider, Échap pour annuler).
+- Aimantation du redimensionnement : la taille des zones se cale sur la grille des icônes, en largeur et en hauteur.
+- Aimantation du déplacement : les zones s'alignent entre elles (bords alignés ou côte à côte)
+  et sur les bords de l'écran.
+- Maintenir Alt pendant un déplacement ou un redimensionnement désactive l'aimantation.
+- Menu « Configuration… » (icône près de l'horloge ou clic droit sur une barre de titre) :
+  - couleur des zones (palette ou code couleur),
+  - opacité du fond au repos et au survol de la souris, avec transition douce,
+  - arrondi des coins,
+  - activation de l'aimantation (grille et alignement),
+  - lancement automatique à l'ouverture de session.
+- Les réglages s'appliquent immédiatement à toutes les zones et sont mémorisés.
+
 ## [V0.2.3] - 2026-12-10
 
 ### Changements

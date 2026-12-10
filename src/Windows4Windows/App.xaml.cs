@@ -47,6 +47,7 @@ namespace Windows4Windows
             menu.Items.Add($"Windows4Windows {VersionLabel}").Enabled = false;
             menu.Items.Add(new Forms.ToolStripSeparator());
             menu.Items.Add("Nouvelle zone", null, (_, _) => _manager.CreateFence());
+            menu.Items.Add("Configuration…", null, (_, _) => _manager.OpenSettings());
             _hideIconsItem = new Forms.ToolStripMenuItem("Masquer les icônes Windows du bureau")
             {
                 CheckOnClick = true,

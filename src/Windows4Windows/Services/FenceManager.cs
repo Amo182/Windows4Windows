@@ -39,6 +39,39 @@ namespace Windows4Windows.Services
 
         public bool HideDesktopIcons => _config.HideDesktopIcons;
 
+        public AppSettings Settings => _config.Settings;
+
+        private SettingsWindow? _settingsWindow;
+
+        /// <summary>Ouvre le menu de configuration (une seule fenêtre à la fois).</summary>
+        public void OpenSettings()
+        {
+            if (_settingsWindow == null)
+            {
+                _settingsWindow = new SettingsWindow(this);
+                _settingsWindow.Closed += (_, _) => _settingsWindow = null;
+                _settingsWindow.Show();
+            }
+            _settingsWindow.Activate();
+        }
+
+        /// <summary>Applique les réglages à toutes les zones et les enregistre.</summary>
+        public void ApplySettings()
+        {
+            foreach (var window in _windows)
+            {
+                window.ApplySettings(_config.Settings);
+            }
+            StartupRegistration.Apply(_config.Settings.StartWithWindows);
+            RequestSave();
+        }
+
+        /// <summary>Position et taille des autres zones, pour l'aimantation.</summary>
+        public IEnumerable<Rect> OtherFenceBounds(FenceWindow self) =>
+            _windows.Where(w => w != self && w.IsVisible)
+                .Select(w => new Rect(w.Left, w.Top, w.ActualWidth, w.ActualHeight))
+                .ToList();
+
         public void Start()
         {
             UndoHiddenAttributes();
@@ -73,6 +106,7 @@ namespace Windows4Windows.Services
                 RemoveCatchAll();
             }
 
+            StartupRegistration.Apply(_config.Settings.StartWithWindows);
             WatchDesktop();
             RequestSave();
         }

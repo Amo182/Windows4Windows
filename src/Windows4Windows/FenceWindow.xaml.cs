@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.ComponentModel;
 using System.Diagnostics;
@@ -8,6 +9,8 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Interop;
+using System.Windows.Media;
+using System.Windows.Media.Animation;
 using Windows4Windows.Models;
 using Windows4Windows.Services;
 
@@ -52,6 +55,7 @@ namespace Windows4Windows
             }
             ItemsList.ItemsSource = _items;
             UpdateEmptyHint();
+            ApplySettings(manager.Settings);
 
             LocationChanged += (_, _) => RememberBounds();
             SizeChanged += (_, _) => RememberBounds();
@@ -137,14 +141,120 @@ namespace Windows4Windows
                 : "Cette zone recueille les icônes du bureau tant que le bureau Windows est masqué.";
         }
 
-        private void Rename_Click(object sender, RoutedEventArgs e)
+        private void Rename_Click(object sender, RoutedEventArgs e) => BeginRename();
+
+        private void Settings_Click(object sender, RoutedEventArgs e) => _manager.OpenSettings();
+
+        // --- Renommage directement dans la barre de titre ---
+
+        private void BeginRename()
         {
-            var dialog = new InputDialog("Nom de la zone :", Config.Title);
-            if (dialog.ShowDialog() == true && dialog.Value.Length > 0)
+            TitleEdit.Text = Config.Title;
+            TitleText.Visibility = Visibility.Hidden;
+            TitleEdit.Visibility = Visibility.Visible;
+            Activate();
+            TitleEdit.Focus();
+            Keyboard.Focus(TitleEdit);
+            TitleEdit.SelectAll();
+        }
+
+        private void EndRename(bool commit)
+        {
+            if (!TitleEdit.IsVisible)
             {
-                Config.Title = dialog.Value;
-                Title = dialog.Value;
+                return;
+            }
+            var value = TitleEdit.Text.Trim();
+            TitleEdit.Visibility = Visibility.Collapsed;
+            TitleText.Visibility = Visibility.Visible;
+            if (commit && value.Length > 0 && value != Config.Title)
+            {
+                Config.Title = value;
+                Title = value;
                 _manager.RequestSave();
+            }
+        }
+
+        private void TitleEdit_KeyDown(object sender, KeyEventArgs e)
+        {
+            if (e.Key == Key.Enter)
+            {
+                EndRename(true);
+                e.Handled = true;
+            }
+            else if (e.Key == Key.Escape)
+            {
+                EndRename(false);
+                e.Handled = true;
+            }
+        }
+
+        private void TitleEdit_LostKeyboardFocus(object sender, KeyboardFocusChangedEventArgs e) => EndRename(true);
+
+        // --- Apparence ---
+
+        private SolidColorBrush _background = new(Color.FromArgb(0x99, 0x20, 0x20, 0x20));
+        private bool _mouseInside;
+
+        public void ApplySettings(AppSettings settings)
+        {
+            var radius = Math.Max(0, Math.Min(20, settings.CornerRadius));
+            Frame.CornerRadius = new CornerRadius(radius);
+            TitleBar.CornerRadius = new CornerRadius(radius, radius, 0, 0);
+
+            _background = new SolidColorBrush(WithAlpha(ParseColor(settings.Color), TargetOpacity(settings)));
+            Frame.Background = _background;
+        }
+
+        private double TargetOpacity(AppSettings settings) =>
+            _mouseInside && settings.HoverEnabled ? settings.HoverOpacity : settings.Opacity;
+
+        private void AnimateBackground()
+        {
+            var target = WithAlpha(_background.Color, TargetOpacity(_manager.Settings));
+            _background.BeginAnimation(SolidColorBrush.ColorProperty,
+                new ColorAnimation(target, TimeSpan.FromMilliseconds(180)));
+        }
+
+        private void Frame_MouseEnter(object sender, MouseEventArgs e)
+        {
+            _mouseInside = true;
+            AnimateBackground();
+        }
+
+        private void Frame_MouseLeave(object sender, MouseEventArgs e)
+        {
+            _mouseInside = false;
+            AnimateBackground();
+        }
+
+        public static Color ParseColor(string value)
+        {
+            try
+            {
+                if (ColorConverter.ConvertFromString(value) is Color color)
+                {
+                    return color;
+                }
+            }
+            catch (FormatException)
+            {
+            }
+            return Color.FromRgb(0x20, 0x20, 0x20);
+        }
+
+        private static Color WithAlpha(Color color, double opacity) =>
+            Color.FromArgb((byte)Math.Round(Math.Max(0, Math.Min(1, opacity)) * 255), color.R, color.G, color.B);
+
+        /// <summary>Zones de travail des écrans (sans la barre des tâches), en unités WPF.</summary>
+        private IEnumerable<Rect> ScreenAreas()
+        {
+            var dpi = VisualTreeHelper.GetDpi(this);
+            foreach (var screen in System.Windows.Forms.Screen.AllScreens)
+            {
+                var area = screen.WorkingArea;
+                yield return new Rect(area.Left / dpi.DpiScaleX, area.Top / dpi.DpiScaleY,
+                    area.Width / dpi.DpiScaleX, area.Height / dpi.DpiScaleY);
             }
         }
 
@@ -318,6 +428,17 @@ namespace Windows4Windows
 
         private void TitleBar_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
         {
+            if (TitleEdit.IsVisible)
+            {
+                return;
+            }
+            if (e.ClickCount == 2)
+            {
+                TitleBar.ReleaseMouseCapture();
+                BeginRename();
+                e.Handled = true;
+                return;
+            }
             _dragOffset = e.GetPosition(this);
             _dragging = TitleBar.CaptureMouse();
             e.Handled = true;
@@ -338,8 +459,19 @@ namespace Windows4Windows
                 screen = source.CompositionTarget.TransformFromDevice.Transform(screen);
             }
 
-            Left = screen.X - _dragOffset.X;
-            Top = screen.Y - _dragOffset.Y;
+            var left = screen.X - _dragOffset.X;
+            var top = screen.Y - _dragOffset.Y;
+
+            // Maintenir Alt pendant le déplacement désactive l'aimantation.
+            if (_manager.Settings.SnapToEdges && (Keyboard.Modifiers & ModifierKeys.Alt) == 0)
+            {
+                var snapped = Snapping.SnapPosition(left, top, new Size(ActualWidth, ActualHeight),
+                    _manager.OtherFenceBounds(this), ScreenAreas());
+                left = snapped.X;
+                top = snapped.Y;
+            }
+            Left = left;
+            Top = top;
         }
 
         private void TitleBar_MouseLeftButtonUp(object sender, MouseButtonEventArgs e)
@@ -354,6 +486,46 @@ namespace Windows4Windows
         }
 
         // --- Rester derrière les autres fenêtres et bloquer les comportements de fenêtre classique ---
+
+        /// <summary>Pendant le redimensionnement, cale la taille sur la grille des icônes (Alt pour désactiver).</summary>
+        private void SnapSizing(int edge, IntPtr lParam)
+        {
+            var rect = Marshal.PtrToStructure<NativeMethods.RECT>(lParam);
+            var dpi = VisualTreeHelper.GetDpi(this);
+
+            var horizontal = edge != NativeMethods.WMSZ_TOP && edge != NativeMethods.WMSZ_BOTTOM;
+            var vertical = edge != NativeMethods.WMSZ_LEFT && edge != NativeMethods.WMSZ_RIGHT;
+
+            if (horizontal)
+            {
+                var width = Snapping.SnapWidth((rect.Right - rect.Left) / dpi.DpiScaleX);
+                width = Math.Max(width, MinWidth);
+                var px = (int)Math.Round(width * dpi.DpiScaleX);
+                if (edge == NativeMethods.WMSZ_LEFT || edge == NativeMethods.WMSZ_TOPLEFT || edge == NativeMethods.WMSZ_BOTTOMLEFT)
+                {
+                    rect.Left = rect.Right - px;
+                }
+                else
+                {
+                    rect.Right = rect.Left + px;
+                }
+            }
+            if (vertical)
+            {
+                var height = Snapping.SnapHeight((rect.Bottom - rect.Top) / dpi.DpiScaleY);
+                height = Math.Max(height, MinHeight);
+                var px = (int)Math.Round(height * dpi.DpiScaleY);
+                if (edge == NativeMethods.WMSZ_TOP || edge == NativeMethods.WMSZ_TOPLEFT || edge == NativeMethods.WMSZ_TOPRIGHT)
+                {
+                    rect.Top = rect.Bottom - px;
+                }
+                else
+                {
+                    rect.Bottom = rect.Top + px;
+                }
+            }
+            Marshal.StructureToPtr(rect, lParam, false);
+        }
 
         private static void SendToBottom(IntPtr hwnd)
         {
@@ -373,6 +545,15 @@ namespace Windows4Windows
                     {
                         pos.hwndInsertAfter = NativeMethods.HWND_BOTTOM;
                         Marshal.StructureToPtr(pos, lParam, false);
+                    }
+                    break;
+
+                case NativeMethods.WM_SIZING:
+                    if (_manager.Settings.SnapToGrid && (Keyboard.Modifiers & ModifierKeys.Alt) == 0)
+                    {
+                        SnapSizing(wParam.ToInt32(), lParam);
+                        handled = true;
+                        return new IntPtr(1);
                     }
                     break;
 
