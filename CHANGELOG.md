@@ -3,6 +3,14 @@
 Toutes les évolutions de Windows4Windows, version par version.
 Numérotation **Vx.y.z** : x = version majeure, y = nouvelles fonctionnalités, z = corrections.
 
+## [V0.4.1] - 2026-12-10
+
+### Nouveautés
+- Recherche dans une zone surchargée : quand toutes les icônes ne tiennent pas dans la zone,
+  un champ « Rechercher… » apparaît dans sa barre de titre.
+- Le contenu se filtre au fur et à mesure de la saisie, sans tenir compte des majuscules ni des accents.
+- Entrée ouvre le premier résultat, Échap efface la recherche.
+
 ## [V0.4.0] - 2026-12-10
 
 ### Nouveautés

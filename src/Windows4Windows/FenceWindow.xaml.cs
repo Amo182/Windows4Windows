@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.ComponentModel;
 using System.Diagnostics;
+using System.Globalization;
 using System.Linq;
 using System.Runtime.InteropServices;
 using System.Windows;
@@ -54,6 +55,8 @@ namespace Windows4Windows
                 _items.Add(new DesktopItem(path));
             }
             ItemsList.ItemsSource = _items;
+            _view = System.Windows.Data.CollectionViewSource.GetDefaultView(_items);
+            _view.Filter = MatchesSearch;
             UpdateEmptyHint();
             ApplySettings(manager.Settings);
 
@@ -99,7 +102,77 @@ namespace Windows4Windows
 
         private void UpdateEmptyHint()
         {
-            EmptyHint.Visibility = _items.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+            var searching = SearchBox.Text.Trim().Length > 0;
+            var visibleCount = searching ? _items.Count(i => MatchesSearch(i)) : _items.Count;
+            EmptyHint.Text = searching ? "Aucun résultat" : "Glissez des icônes du bureau ici";
+            EmptyHint.Visibility = visibleCount == 0 ? Visibility.Visible : Visibility.Collapsed;
+        }
+
+        // --- Recherche dans la zone ---
+
+        private ICollectionView _view = null!;
+        private bool _overflowing;
+
+        private bool MatchesSearch(object obj)
+        {
+            var text = SearchBox.Text.Trim();
+            if (text.Length == 0 || obj is not DesktopItem item)
+            {
+                return true;
+            }
+            // Sans tenir compte des majuscules ni des accents : « ecran » trouve « Écran ».
+            return CultureInfo.CurrentCulture.CompareInfo.IndexOf(item.DisplayName, text,
+                CompareOptions.IgnoreCase | CompareOptions.IgnoreNonSpace) >= 0;
+        }
+
+        private void ItemsScroll_ScrollChanged(object sender, ScrollChangedEventArgs e)
+        {
+            // La zone est « surchargée » quand toutes ses icônes ne tiennent pas sans faire défiler.
+            if (SearchBox.Text.Length == 0)
+            {
+                _overflowing = ItemsScroll.ExtentHeight > ItemsScroll.ViewportHeight + 1;
+            }
+            UpdateSearchVisibility();
+        }
+
+        private void UpdateSearchVisibility()
+        {
+            var show = _overflowing || SearchBox.Text.Length > 0;
+            SearchPanel.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
+        }
+
+        private void SearchBox_PreviewMouseLeftButtonDown(object sender, MouseButtonEventArgs e)
+        {
+            // La zone ne prend pas le focus d'elle-même : on l'active pour pouvoir taper.
+            Activate();
+            SearchBox.Focus();
+        }
+
+        private void SearchBox_TextChanged(object sender, TextChangedEventArgs e)
+        {
+            SearchPlaceholder.Visibility = SearchBox.Text.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
+            _view?.Refresh();
+            UpdateEmptyHint();
+            UpdateSearchVisibility();
+        }
+
+        private void SearchBox_KeyDown(object sender, KeyEventArgs e)
+        {
+            if (e.Key == Key.Escape)
+            {
+                SearchBox.Clear();
+                e.Handled = true;
+            }
+            else if (e.Key == Key.Enter)
+            {
+                // Entrée ouvre le premier résultat.
+                var first = _view.Cast<DesktopItem>().FirstOrDefault();
+                if (first != null)
+                {
+                    Open(first.Path);
+                }
+                e.Handled = true;
+            }
         }
 
         // --- Position et taille ---
