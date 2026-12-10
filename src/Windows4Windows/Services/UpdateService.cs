@@ -91,16 +91,16 @@ namespace Windows4Windows.Services
                 foreach (var asset in assets.EnumerateArray())
                 {
                     var name = asset.GetProperty("name").GetString() ?? "";
-                    var url = asset.GetProperty("browser_download_url").GetString();
+                    var assetUrl = asset.GetProperty("browser_download_url").GetString();
                     if (name.StartsWith("Windows4Windows-Setup-", StringComparison.OrdinalIgnoreCase) &&
                         name.EndsWith(".exe", StringComparison.OrdinalIgnoreCase))
                     {
-                        setupUrl = url;
+                        setupUrl = assetUrl;
                         setupName = name;
                     }
                     else if (string.Equals(name, ChecksumsFileName, StringComparison.OrdinalIgnoreCase))
                     {
-                        checksumsUrl = url;
+                        checksumsUrl = assetUrl;
                     }
                 }
             }
