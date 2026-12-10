@@ -2,14 +2,18 @@
 
 Ranger ses icônes de bureau dans des zones (dans l'esprit de Fences), gratuitement.
 
-## Télécharger et lancer
+## Installer
 
 1. Ouvrir la page [Releases](../../releases) et prendre la dernière version.
-2. Télécharger `Windows4Windows-Vx.y.z.exe`.
-3. Double-cliquer dessus. Aucune installation n'est nécessaire.
+2. Télécharger `Windows4Windows-Setup-Vx.y.z.exe` et le lancer (pas besoin de droits administrateur).
    Windows peut afficher « Windows a protégé votre ordinateur » car l'app n'est pas signée :
    cliquer sur **Informations complémentaires**, puis **Exécuter quand même**.
-4. Pour quitter : clic droit sur l'icône près de l'horloge, puis **Quitter**.
+3. L'app se met ensuite à jour toute seule : elle prévient quand une nouvelle version est disponible.
+
+Version portable : `Windows4Windows-Vx.y.z.exe` se lance sans installation (sans mise à jour automatique).
+
+Pour quitter : clic droit sur l'icône près de l'horloge, puis **Quitter**.
+Pour désinstaller : Paramètres Windows > Applications. Les fichiers rangés dans les zones retournent sur le bureau.
 
 ## Feuille de route
 

@@ -54,6 +54,18 @@ jobs:
           -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true
           -o publish
 
+      - name: Installer Inno Setup si besoin
+        shell: pwsh
+        run: |
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) { choco install innosetup -y --no-progress | Out-Null }
+          if (-not (Test-Path $iscc)) { Write-Error "Inno Setup introuvable"; exit 1 }
+          "ISCC=$iscc" >> $env:GITHUB_ENV
+
+      - name: Fabriquer l'installateur
+        shell: pwsh
+        run: '& $env:ISCC /Qp "/DAppVersion=${{ steps.version.outputs.version }}" "/DSourceExe=..\publish\Windows4Windows.exe" installer\Windows4Windows.iss'
+
       - name: Créer la release
         shell: pwsh
         env:
@@ -61,5 +73,6 @@ jobs:
         run: |
           $tag = "${{ steps.version.outputs.tag }}"
           $exe = "publish/Windows4Windows-$tag.exe"
+          $setup = "publish/Windows4Windows-Setup-$tag.exe"
           Rename-Item publish/Windows4Windows.exe (Split-Path $exe -Leaf)
-          gh release create $tag $exe --target "${{ github.sha }}" --title "Windows4Windows $tag" --notes-file release-notes.md
+          gh release create $tag $setup $exe --target "${{ github.sha }}" --title "Windows4Windows $tag" --notes-file release-notes.md

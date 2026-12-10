@@ -1,8 +1,18 @@
 using System;
+using System.Collections.Generic;
+using System.Collections.ObjectModel;
+using System.ComponentModel;
+using System.Diagnostics;
+using System.Linq;
 using System.Runtime.InteropServices;
 using System.Windows;
+using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Interop;
+using System.Windows.Media;
+using System.Windows.Media.Animation;
+using Windows4Windows.Models;
+using Windows4Windows.Services;
 
 namespace Windows4Windows
 {
@@ -15,12 +25,372 @@ namespace Windows4Windows
     /// </summary>
     public partial class FenceWindow : Window
     {
+        private const string DragSourceFormat = "Windows4Windows.FenceId";
+
+        private readonly FenceManager _manager;
+        private readonly ObservableCollection<DesktopItem> _items = new();
+
         private bool _dragging;
         private Point _dragOffset;
 
-        public FenceWindow()
+        private Point _itemDragStart;
+        private DesktopItem? _itemDragCandidate;
+
+        public FenceWindow(FenceConfig config, FenceManager manager)
         {
             InitializeComponent();
+            Config = config;
+            _manager = manager;
+
+            Title = config.Title;
+            Width = config.Width;
+            Height = config.Height;
+            Left = config.Left;
+            Top = config.Top;
+            KeepOnScreen();
+
+            foreach (var path in config.Items)
+            {
+                _items.Add(new DesktopItem(path));
+            }
+            ItemsList.ItemsSource = _items;
+            UpdateEmptyHint();
+            ApplySettings(manager.Settings);
+
+            LocationChanged += (_, _) => RememberBounds();
+            SizeChanged += (_, _) => RememberBounds();
+        }
+
+        public FenceConfig Config { get; }
+
+        /// <summary>Autorise la fermeture (suppression de la zone ou arrêt de l'app).</summary>
+        public bool AllowClose { get; set; }
+
+        // --- Icônes affichées ---
+
+        public void AddItem(string path)
+        {
+            if (_items.Any(i => string.Equals(i.Path, path, StringComparison.OrdinalIgnoreCase)))
+            {
+                return;
+            }
+            _items.Add(new DesktopItem(path));
+            UpdateEmptyHint();
+        }
+
+        public void RemoveItem(string path)
+        {
+            var item = _items.FirstOrDefault(i => string.Equals(i.Path, path, StringComparison.OrdinalIgnoreCase));
+            if (item != null)
+            {
+                _items.Remove(item);
+            }
+            UpdateEmptyHint();
+        }
+
+        public void ReplaceItem(string oldPath, string newPath)
+        {
+            var index = _items.ToList().FindIndex(i => string.Equals(i.Path, oldPath, StringComparison.OrdinalIgnoreCase));
+            if (index >= 0)
+            {
+                _items[index] = new DesktopItem(newPath);
+            }
+        }
+
+        private void UpdateEmptyHint()
+        {
+            EmptyHint.Visibility = _items.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+        }
+
+        // --- Position et taille ---
+
+        private void RememberBounds()
+        {
+            if (WindowState != WindowState.Normal)
+            {
+                return;
+            }
+            Config.Left = Left;
+            Config.Top = Top;
+            Config.Width = ActualWidth > 0 ? ActualWidth : Width;
+            Config.Height = ActualHeight > 0 ? ActualHeight : Height;
+            _manager.RequestSave();
+        }
+
+        /// <summary>Si la zone est hors de l'écran (écran débranché), on la ramène.</summary>
+        private void KeepOnScreen()
+        {
+            var left = SystemParameters.VirtualScreenLeft;
+            var top = SystemParameters.VirtualScreenTop;
+            var right = left + SystemParameters.VirtualScreenWidth;
+            var bottom = top + SystemParameters.VirtualScreenHeight;
+            if (Left + 40 > right || Left + Width < left + 40 || Top + 20 > bottom || Top < top)
+            {
+                Left = 80;
+                Top = 80;
+            }
+        }
+
+        // --- Menu de la barre de titre ---
+
+        private void TitleMenu_Opened(object sender, RoutedEventArgs e)
+        {
+            DeleteMenuItem.IsEnabled = _manager.CanDelete(Config);
+            DeleteMenuItem.ToolTip = DeleteMenuItem.IsEnabled
+                ? null
+                : "Cette zone recueille les icônes du bureau tant que le bureau Windows est masqué.";
+        }
+
+        private void Rename_Click(object sender, RoutedEventArgs e) => BeginRename();
+
+        private void Settings_Click(object sender, RoutedEventArgs e) => _manager.OpenSettings();
+
+        // --- Renommage directement dans la barre de titre ---
+
+        private void BeginRename()
+        {
+            TitleEdit.Text = Config.Title;
+            TitleText.Visibility = Visibility.Hidden;
+            TitleEdit.Visibility = Visibility.Visible;
+            Activate();
+            TitleEdit.Focus();
+            Keyboard.Focus(TitleEdit);
+            TitleEdit.SelectAll();
+        }
+
+        private void EndRename(bool commit)
+        {
+            if (!TitleEdit.IsVisible)
+            {
+                return;
+            }
+            var value = TitleEdit.Text.Trim();
+            TitleEdit.Visibility = Visibility.Collapsed;
+            TitleText.Visibility = Visibility.Visible;
+            if (commit && value.Length > 0 && value != Config.Title)
+            {
+                Config.Title = value;
+                Title = value;
+                _manager.RequestSave();
+            }
+        }
+
+        private void TitleEdit_KeyDown(object sender, KeyEventArgs e)
+        {
+            if (e.Key == Key.Enter)
+            {
+                EndRename(true);
+                e.Handled = true;
+            }
+            else if (e.Key == Key.Escape)
+            {
+                EndRename(false);
+                e.Handled = true;
+            }
+        }
+
+        private void TitleEdit_LostKeyboardFocus(object sender, KeyboardFocusChangedEventArgs e) => EndRename(true);
+
+        // --- Apparence ---
+
+        private SolidColorBrush _background = new(Color.FromArgb(0x99, 0x20, 0x20, 0x20));
+        private bool _mouseInside;
+
+        public void ApplySettings(AppSettings settings)
+        {
+            var radius = Math.Max(0, Math.Min(20, settings.CornerRadius));
+            Frame.CornerRadius = new CornerRadius(radius);
+            TitleBar.CornerRadius = new CornerRadius(radius, radius, 0, 0);
+
+            _background = new SolidColorBrush(WithAlpha(ParseColor(settings.Color), TargetOpacity(settings)));
+            Frame.Background = _background;
+        }
+
+        private double TargetOpacity(AppSettings settings) =>
+            _mouseInside && settings.HoverEnabled ? settings.HoverOpacity : settings.Opacity;
+
+        private void AnimateBackground()
+        {
+            var target = WithAlpha(_background.Color, TargetOpacity(_manager.Settings));
+            _background.BeginAnimation(SolidColorBrush.ColorProperty,
+                new ColorAnimation(target, TimeSpan.FromMilliseconds(180)));
+        }
+
+        private void Frame_MouseEnter(object sender, MouseEventArgs e)
+        {
+            _mouseInside = true;
+            AnimateBackground();
+        }
+
+        private void Frame_MouseLeave(object sender, MouseEventArgs e)
+        {
+            _mouseInside = false;
+            AnimateBackground();
+        }
+
+        public static Color ParseColor(string value)
+        {
+            try
+            {
+                if (ColorConverter.ConvertFromString(value) is Color color)
+                {
+                    return color;
+                }
+            }
+            catch (FormatException)
+            {
+            }
+            return Color.FromRgb(0x20, 0x20, 0x20);
+        }
+
+        private static Color WithAlpha(Color color, double opacity) =>
+            Color.FromArgb((byte)Math.Round(Math.Max(0, Math.Min(1, opacity)) * 255), color.R, color.G, color.B);
+
+        /// <summary>Zones de travail des écrans (sans la barre des tâches), en unités WPF.</summary>
+        private IEnumerable<Rect> ScreenAreas()
+        {
+            var dpi = VisualTreeHelper.GetDpi(this);
+            foreach (var screen in System.Windows.Forms.Screen.AllScreens)
+            {
+                var area = screen.WorkingArea;
+                yield return new Rect(area.Left / dpi.DpiScaleX, area.Top / dpi.DpiScaleY,
+                    area.Width / dpi.DpiScaleX, area.Height / dpi.DpiScaleY);
+            }
+        }
+
+        private void Delete_Click(object sender, RoutedEventArgs e)
+        {
+            var message = _items.Count == 0
+                ? $"Supprimer la zone « {Config.Title} » ?"
+                : $"Supprimer la zone « {Config.Title} » ?\n\nLes fichiers ne sont pas supprimés : ils retournent sur le bureau.";
+            if (MessageBox.Show(message, "Windows4Windows", MessageBoxButton.YesNo, MessageBoxImage.Question)
+                == MessageBoxResult.Yes)
+            {
+                _manager.DeleteFence(Config);
+            }
+        }
+
+        private void NewFence_Click(object sender, RoutedEventArgs e) => _manager.CreateFence();
+
+        // --- Icônes : ouvrir, glisser, menu ---
+
+        private static DesktopItem? ItemFrom(object sender) =>
+            (sender as FrameworkElement)?.DataContext as DesktopItem;
+
+        private void Item_PreviewMouseLeftButtonDown(object sender, MouseButtonEventArgs e)
+        {
+            var item = ItemFrom(sender);
+            if (item == null)
+            {
+                return;
+            }
+            if (e.ClickCount == 2)
+            {
+                Open(item.Path);
+                _itemDragCandidate = null;
+                e.Handled = true;
+                return;
+            }
+            _itemDragStart = e.GetPosition(this);
+            _itemDragCandidate = item;
+        }
+
+        private void Item_MouseMove(object sender, MouseEventArgs e)
+        {
+            if (_itemDragCandidate == null || e.LeftButton != MouseButtonState.Pressed)
+            {
+                return;
+            }
+            var delta = e.GetPosition(this) - _itemDragStart;
+            if (Math.Abs(delta.X) < SystemParameters.MinimumHorizontalDragDistance &&
+                Math.Abs(delta.Y) < SystemParameters.MinimumVerticalDragDistance)
+            {
+                return;
+            }
+
+            var item = _itemDragCandidate;
+            _itemDragCandidate = null;
+
+            // Copie ou lien seulement : glisser une icône vers l'Explorateur ne déplace jamais le vrai fichier.
+            var data = new DataObject();
+            data.SetData(DataFormats.FileDrop, new[] { item.Path });
+            data.SetData(DragSourceFormat, Config.Id);
+            DragDrop.DoDragDrop((DependencyObject)sender, data, DragDropEffects.Copy | DragDropEffects.Link);
+        }
+
+        private void Content_DragOver(object sender, DragEventArgs e)
+        {
+            var fromHere = e.Data.GetDataPresent(DragSourceFormat) &&
+                           (e.Data.GetData(DragSourceFormat) as string) == Config.Id;
+            e.Effects = e.Data.GetDataPresent(DataFormats.FileDrop) && !fromHere
+                ? DragDropEffects.Copy
+                : DragDropEffects.None;
+            e.Handled = true;
+        }
+
+        private void Content_Drop(object sender, DragEventArgs e)
+        {
+            if (e.Data.GetData(DataFormats.FileDrop) is not string[] paths)
+            {
+                return;
+            }
+            foreach (var path in paths.Where(DesktopIcons.Exists))
+            {
+                _manager.MoveItemTo(path, Config);
+            }
+            e.Handled = true;
+        }
+
+        private void ItemOpen_Click(object sender, RoutedEventArgs e)
+        {
+            var item = ItemFrom(sender);
+            if (item != null)
+            {
+                Open(item.Path);
+            }
+        }
+
+        private void ItemLocate_Click(object sender, RoutedEventArgs e)
+        {
+            var item = ItemFrom(sender);
+            if (item != null)
+            {
+                Process.Start("explorer.exe", $"/select,\"{item.Path}\"");
+            }
+        }
+
+        private void ItemRemove_Click(object sender, RoutedEventArgs e)
+        {
+            var item = ItemFrom(sender);
+            if (item != null)
+            {
+                _manager.RemoveItem(item.Path, Config);
+            }
+        }
+
+        private static void Open(string path)
+        {
+            try
+            {
+                Process.Start(new ProcessStartInfo(path) { UseShellExecute = true });
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show($"Impossible d'ouvrir « {path} ».\n\n{ex.Message}", "Windows4Windows",
+                    MessageBoxButton.OK, MessageBoxImage.Warning);
+            }
+        }
+
+        // --- Fenêtre ---
+
+        protected override void OnClosing(CancelEventArgs e)
+        {
+            // Alt+F4 ne ferme pas une zone : on passe par « Supprimer la zone ».
+            if (!AllowClose)
+            {
+                e.Cancel = true;
+            }
+            base.OnClosing(e);
         }
 
         protected override void OnSourceInitialized(EventArgs e)
@@ -58,6 +428,17 @@ namespace Windows4Windows
 
         private void TitleBar_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
         {
+            if (TitleEdit.IsVisible)
+            {
+                return;
+            }
+            if (e.ClickCount == 2)
+            {
+                TitleBar.ReleaseMouseCapture();
+                BeginRename();
+                e.Handled = true;
+                return;
+            }
             _dragOffset = e.GetPosition(this);
             _dragging = TitleBar.CaptureMouse();
             e.Handled = true;
@@ -78,8 +459,19 @@ namespace Windows4Windows
                 screen = source.CompositionTarget.TransformFromDevice.Transform(screen);
             }
 
-            Left = screen.X - _dragOffset.X;
-            Top = screen.Y - _dragOffset.Y;
+            var left = screen.X - _dragOffset.X;
+            var top = screen.Y - _dragOffset.Y;
+
+            // Maintenir Alt pendant le déplacement désactive l'aimantation.
+            if (_manager.Settings.SnapToEdges && (Keyboard.Modifiers & ModifierKeys.Alt) == 0)
+            {
+                var snapped = Snapping.SnapPosition(left, top, new Size(ActualWidth, ActualHeight),
+                    _manager.OtherFenceBounds(this), ScreenAreas());
+                left = snapped.X;
+                top = snapped.Y;
+            }
+            Left = left;
+            Top = top;
         }
 
         private void TitleBar_MouseLeftButtonUp(object sender, MouseButtonEventArgs e)
@@ -94,6 +486,46 @@ namespace Windows4Windows
         }
 
         // --- Rester derrière les autres fenêtres et bloquer les comportements de fenêtre classique ---
+
+        /// <summary>Pendant le redimensionnement, cale la taille sur la grille des icônes (Alt pour désactiver).</summary>
+        private void SnapSizing(int edge, IntPtr lParam)
+        {
+            var rect = Marshal.PtrToStructure<NativeMethods.RECT>(lParam);
+            var dpi = VisualTreeHelper.GetDpi(this);
+
+            var horizontal = edge != NativeMethods.WMSZ_TOP && edge != NativeMethods.WMSZ_BOTTOM;
+            var vertical = edge != NativeMethods.WMSZ_LEFT && edge != NativeMethods.WMSZ_RIGHT;
+
+            if (horizontal)
+            {
+                var width = Snapping.SnapWidth((rect.Right - rect.Left) / dpi.DpiScaleX);
+                width = Math.Max(width, MinWidth);
+                var px = (int)Math.Round(width * dpi.DpiScaleX);
+                if (edge == NativeMethods.WMSZ_LEFT || edge == NativeMethods.WMSZ_TOPLEFT || edge == NativeMethods.WMSZ_BOTTOMLEFT)
+                {
+                    rect.Left = rect.Right - px;
+                }
+                else
+                {
+                    rect.Right = rect.Left + px;
+                }
+            }
+            if (vertical)
+            {
+                var height = Snapping.SnapHeight((rect.Bottom - rect.Top) / dpi.DpiScaleY);
+                height = Math.Max(height, MinHeight);
+                var px = (int)Math.Round(height * dpi.DpiScaleY);
+                if (edge == NativeMethods.WMSZ_TOP || edge == NativeMethods.WMSZ_TOPLEFT || edge == NativeMethods.WMSZ_TOPRIGHT)
+                {
+                    rect.Top = rect.Bottom - px;
+                }
+                else
+                {
+                    rect.Bottom = rect.Top + px;
+                }
+            }
+            Marshal.StructureToPtr(rect, lParam, false);
+        }
 
         private static void SendToBottom(IntPtr hwnd)
         {
@@ -113,6 +545,15 @@ namespace Windows4Windows
                     {
                         pos.hwndInsertAfter = NativeMethods.HWND_BOTTOM;
                         Marshal.StructureToPtr(pos, lParam, false);
+                    }
+                    break;
+
+                case NativeMethods.WM_SIZING:
+                    if (_manager.Settings.SnapToGrid && (Keyboard.Modifiers & ModifierKeys.Alt) == 0)
+                    {
+                        SnapSizing(wParam.ToInt32(), lParam);
+                        handled = true;
+                        return new IntPtr(1);
                     }
                     break;
 

@@ -3,6 +3,96 @@
 Toutes les évolutions de Windows4Windows, version par version.
 Numérotation **Vx.y.z** : x = version majeure, y = nouvelles fonctionnalités, z = corrections.
 
+## [V0.4.0] - 2026-12-10
+
+### Nouveautés
+- Nouvelle icône de l'application (grille de zones), dans la zone de notification, l'Explorateur et l'installateur.
+- Installateur `Windows4Windows-Setup-Vx.y.z.exe` : installation sans droits administrateur,
+  raccourci dans le menu Démarrer, option de lancement avec Windows, désinstallation depuis les Paramètres Windows.
+- La désinstallation remet automatiquement sur le bureau les fichiers rangés dans les zones.
+- Mises à jour automatiques : l'app vérifie les nouvelles versions sur GitHub au lancement puis chaque jour,
+  affiche la note de version et, si vous acceptez, télécharge et installe la mise à jour puis redémarre.
+  Boutons « Plus tard » et « Ignorer cette version ».
+- Menu « Rechercher les mises à jour » dans l'icône près de l'horloge, et option pour désactiver la vérification
+  dans la configuration.
+
+### Limites connues
+- La mise à jour automatique fonctionne avec la version installée. La version portable (.exe seul)
+  ouvre la page de téléchargement.
+
+## [V0.3.0] - 2026-12-10
+
+### Nouveautés
+- Double-clic sur le nom d'une zone pour la renommer directement (Entrée pour valider, Échap pour annuler).
+- Aimantation du redimensionnement : la taille des zones se cale sur la grille des icônes, en largeur et en hauteur.
+- Aimantation du déplacement : les zones s'alignent entre elles (bords alignés ou côte à côte)
+  et sur les bords de l'écran.
+- Maintenir Alt pendant un déplacement ou un redimensionnement désactive l'aimantation.
+- Menu « Configuration… » (icône près de l'horloge ou clic droit sur une barre de titre) :
+  - couleur des zones (palette ou code couleur),
+  - opacité du fond au repos et au survol de la souris, avec transition douce,
+  - arrondi des coins,
+  - activation de l'aimantation (grille et alignement),
+  - lancement automatique à l'ouverture de session.
+- Les réglages s'appliquent immédiatement à toutes les zones et sont mémorisés.
+
+## [V0.2.3] - 2026-12-10
+
+### Changements
+- Une icône du bureau glissée dans une zone est maintenant **déplacée** dans un dossier de rangement
+  (%LOCALAPPDATA%\Windows4Windows\Zones). Elle n'apparaît donc plus du tout sur le bureau,
+  même quand l'Explorateur affiche les fichiers cachés.
+- Elle retourne à sa place d'origine sur le bureau si on la retire de la zone ou si on supprime la zone.
+  Elle reste rangée quand on quitte l'app.
+- Nouveau menu « Remettre toutes les icônes sur le bureau… » dans l'icône près de l'horloge
+  (à utiliser avant de désinstaller l'app).
+- Les fichiers cachés par la V0.2.2 sont automatiquement rendus visibles au lancement.
+
+### Limites connues
+- Les icônes du bureau public (communes à tous les utilisateurs) ne peuvent pas être déplacées
+  sans droits administrateur : elles restent aussi sur le bureau.
+- Un fichier rangé n'est plus dans le dossier Bureau : s'il était sauvegardé par OneDrive via le Bureau,
+  il ne l'est plus tant qu'il est rangé.
+
+## [V0.2.2] - 2026-12-10
+
+### Nouveautés
+- Une icône du bureau rangée dans une zone n'apparaît plus en double sur le bureau Windows :
+  l'app lui met l'attribut « Caché » tant qu'elle est dans une zone. Le fichier ne bouge pas.
+- Elle redevient visible sur le bureau si on la retire de la zone, si on supprime la zone ou quand on quitte l'app.
+  Elle est cachée de nouveau au prochain lancement.
+- Les fichiers que l'utilisateur avait déjà cachés lui-même ne sont jamais modifiés.
+
+### Limites connues
+- Si l'Explorateur affiche les fichiers cachés, ces icônes restent visibles en semi-transparence sur le bureau.
+- Les icônes du bureau public (communes à tous les utilisateurs) ne peuvent pas être cachées sans droits administrateur.
+
+## [V0.2.1] - 2026-12-10
+
+### Corrections
+- L'app ne peut plus être lancée deux fois : la seconde fois, un message indique qu'elle tourne déjà.
+- La zone « Bureau » disparaît quand on réaffiche les icônes Windows du bureau.
+  Elle revient, avec les icônes non rangées, si on les masque à nouveau.
+
+## [V0.2.0] - 2026-12-10
+
+### Nouveautés
+- Plusieurs zones : « Nouvelle zone » depuis l'icône près de l'horloge ou le clic droit sur la barre de titre.
+- Clic droit sur la barre de titre : renommer ou supprimer la zone (les fichiers ne sont jamais supprimés).
+- Les icônes du bureau se rangent dans les zones par glisser-déposer, depuis le bureau ou d'une zone à l'autre.
+- Double-clic sur une icône pour l'ouvrir. Clic droit : ouvrir, ouvrir l'emplacement, retirer de la zone.
+- Option « Masquer les icônes Windows du bureau » : les icônes ne sont plus visibles que dans les zones.
+  Celles qui ne sont rangées nulle part, et les nouveaux fichiers du bureau, vont dans une zone « Bureau ».
+- Les icônes Windows sont toujours réaffichées quand on quitte l'app.
+- Zones, positions, tailles et contenu sont mémorisés et restaurés au redémarrage
+  (fichier %APPDATA%\Windows4Windows\config.json).
+- Un fichier renommé ou supprimé sur le bureau est mis à jour dans sa zone.
+- Alt+F4 ne ferme plus une zone par accident.
+
+### Limites connues
+- Sans l'option de masquage, une icône rangée reste aussi visible sur le bureau Windows.
+- Pas encore de réorganisation des icônes à l'intérieur d'une zone (ordre d'ajout).
+
 ## [V0.1.1] - 2026-12-10
 
 ### Corrections
