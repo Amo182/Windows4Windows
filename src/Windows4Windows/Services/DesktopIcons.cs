@@ -70,6 +70,30 @@ namespace Windows4Windows.Services
         }
 
         /// <summary>
+        /// Rend un fichier « protégé » (Caché + Système) ou l'inverse. Windows ne l'affiche pas,
+        /// même quand les fichiers cachés sont visibles, sauf si on affiche aussi les fichiers protégés du système.
+        /// </summary>
+        public static bool SetProtected(string path, bool hidden)
+        {
+            try
+            {
+                const FileAttributes flags = FileAttributes.Hidden | FileAttributes.System;
+                var attributes = File.GetAttributes(path);
+                var updated = hidden ? attributes | flags : attributes & ~flags;
+                if (updated != attributes)
+                {
+                    File.SetAttributes(path, updated);
+                    NativeMethods.SHChangeNotify(NativeMethods.SHCNE_ATTRIBUTES, NativeMethods.SHCNF_PATHW, path, IntPtr.Zero);
+                }
+                return true;
+            }
+            catch (Exception)
+            {
+                return false;
+            }
+        }
+
+        /// <summary>
         /// Cache ou montre un fichier du bureau (attribut « Caché »). Renvoie false si impossible,
         /// par exemple pour le bureau public qui demande des droits administrateur.
         /// </summary>

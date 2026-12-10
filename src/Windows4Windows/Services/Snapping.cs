@@ -10,8 +10,11 @@ namespace Windows4Windows.Services
         /// <summary>Taille d'une case d'icône (largeur et hauteur), marges comprises.</summary>
         public const double Cell = 80;
 
-        /// <summary>Espace hors icônes dans une zone : bordure + marges (horizontal) et barre de titre en plus (vertical).</summary>
-        public const double PaddingX = 10;
+        /// <summary>
+        /// Espace hors icônes dans une zone : bordure + marges + barre de défilement fine (horizontal),
+        /// et barre de titre en plus (vertical).
+        /// </summary>
+        public const double PaddingX = 10 + 8;
         public const double PaddingY = 28 + 10;
 
         /// <summary>Distance à partir de laquelle une zone est attirée par un bord.</summary>
@@ -23,8 +26,9 @@ namespace Windows4Windows.Services
         public static double SnapWidth(double width) =>
             Math.Max(1, Math.Round((width - PaddingX) / Cell)) * Cell + PaddingX;
 
-        public static double SnapHeight(double height) =>
-            Math.Max(1, Math.Round((height - PaddingY) / Cell)) * Cell + PaddingY;
+        /// <param name="extra">Hauteur supplémentaire, par exemple le champ de recherche quand il est affiché.</param>
+        public static double SnapHeight(double height, double extra = 0) =>
+            Math.Max(1, Math.Round((height - PaddingY - extra) / Cell)) * Cell + PaddingY + extra;
 
         /// <summary>
         /// Ajuste la position proposée (<paramref name="left"/>, <paramref name="top"/>) d'une zone de taille
