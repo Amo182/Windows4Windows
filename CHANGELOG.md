@@ -3,6 +3,23 @@
 Toutes les évolutions de Windows4Windows, version par version.
 Numérotation **Vx.y.z** : x = version majeure, y = nouvelles fonctionnalités, z = corrections.
 
+## [V0.6.0] - 2026-12-10
+
+### Nouveautés
+- Choix du style des zones dans la configuration :
+  - **Classique** : le style d'origine ;
+  - **Acrylique** : verre dépoli, le fond d'écran est flouté derrière la zone ;
+  - **Minimaliste** : aucun fond au repos, seul le titre souligné reste visible, le fond apparaît au survol ;
+  - **Cartes** : fond sombre, bandeau et pastille de couleur propres à chaque zone.
+- Couleur par zone : clic droit sur la barre de titre > « Couleur de la zone ».
+- Zone repliable : flèche à gauche du titre (ou clic droit > « Replier la zone »). La zone se réduit à sa barre
+  de titre et retrouve sa taille en la dépliant. L'état est mémorisé.
+- Nombre d'icônes affiché dans la barre de titre (désactivable). Pendant une recherche, il indique « trouvées/total ».
+
+### Limites connues
+- Style Acrylique : le flou utilise une fonction Windows non documentée. Selon la version de Windows,
+  les coins du flou peuvent rester carrés ou le déplacement être moins fluide.
+
 ## [V0.5.0] - 2026-12-10
 
 Corrections issues de l'audit de code et de sécurité.

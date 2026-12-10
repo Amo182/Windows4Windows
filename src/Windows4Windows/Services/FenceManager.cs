@@ -68,6 +68,14 @@ namespace Windows4Windows.Services
             RequestSave();
         }
 
+        /// <summary>Change la couleur propre à une zone (null = couleur par défaut du style).</summary>
+        public void SetFenceColor(FenceConfig fence, string? color)
+        {
+            fence.AccentColor = color;
+            WindowFor(fence)?.ApplySettings(_config.Settings);
+            RequestSave();
+        }
+
         /// <summary>Position et taille des autres zones, pour l'aimantation.</summary>
         public IEnumerable<Rect> OtherFenceBounds(FenceWindow self) =>
             _windows.Where(w => w != self && w.IsVisible)
