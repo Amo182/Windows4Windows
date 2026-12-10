@@ -62,9 +62,13 @@
             </StackPanel>
         </GroupBox>
 
-        <GroupBox Header="Démarrage">
-            <CheckBox x:Name="StartupCheck" Content="Lancer Windows4Windows à l'ouverture de session"
-                      Checked="Changed" Unchecked="Changed" />
+        <GroupBox Header="Démarrage et mises à jour">
+            <StackPanel>
+                <CheckBox x:Name="StartupCheck" Content="Lancer Windows4Windows à l'ouverture de session"
+                          Checked="Changed" Unchecked="Changed" />
+                <CheckBox x:Name="UpdatesCheck" Content="Me prévenir quand une nouvelle version est disponible"
+                          Margin="0,6,0,0" Checked="Changed" Unchecked="Changed" />
+            </StackPanel>
         </GroupBox>
 
         <DockPanel Margin="0,4,0,0">

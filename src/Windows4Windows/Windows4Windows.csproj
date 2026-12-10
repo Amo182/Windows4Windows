@@ -11,6 +11,7 @@
     <RootNamespace>Windows4Windows</RootNamespace>
     <Product>Windows4Windows</Product>
     <EnableWindowsTargeting>true</EnableWindowsTargeting>
+    <ApplicationIcon>app.ico</ApplicationIcon>
   </PropertyGroup>
 
 </Project>

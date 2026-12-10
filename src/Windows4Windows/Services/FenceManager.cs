@@ -106,6 +106,11 @@ namespace Windows4Windows.Services
                 RemoveCatchAll();
             }
 
+            // L'installateur peut avoir activé le lancement automatique : on reprend son choix.
+            if (StartupRegistration.IsEnabled())
+            {
+                _config.Settings.StartWithWindows = true;
+            }
             StartupRegistration.Apply(_config.Settings.StartWithWindows);
             WatchDesktop();
             RequestSave();
@@ -183,6 +188,23 @@ namespace Windows4Windows.Services
                 window.Close();
             }
             RequestSave();
+        }
+
+        /// <summary>
+        /// Appelé par le désinstallateur : remet tous les fichiers rangés sur le bureau,
+        /// réaffiche les icônes Windows et retire le lancement automatique.
+        /// </summary>
+        public static void RestoreForUninstall()
+        {
+            var manager = new FenceManager();
+            manager._config.HiddenByApp.ForEach(p => DesktopIcons.SetHidden(p, false));
+            manager._config.HiddenByApp.Clear();
+            manager._config.HideDesktopIcons = false;
+            manager._stopping = true;
+            manager.RestoreEverything();
+            DesktopIcons.SetWindowsIconsVisible(true);
+            StartupRegistration.Apply(false);
+            manager.SaveNow();
         }
 
         /// <summary>Remet sur le bureau tous les fichiers rangés et vide les zones (avant de désinstaller, par exemple).</summary>

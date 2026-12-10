@@ -56,6 +56,7 @@ namespace Windows4Windows
             GridCheck.IsChecked = s.SnapToGrid;
             EdgesCheck.IsChecked = s.SnapToEdges;
             StartupCheck.IsChecked = s.StartWithWindows;
+            UpdatesCheck.IsChecked = s.CheckForUpdates;
             _loading = false;
             UpdateLabels();
         }
@@ -87,6 +88,7 @@ namespace Windows4Windows
             s.SnapToGrid = GridCheck.IsChecked == true;
             s.SnapToEdges = EdgesCheck.IsChecked == true;
             s.StartWithWindows = StartupCheck.IsChecked == true;
+            s.CheckForUpdates = UpdatesCheck.IsChecked == true;
             if (IsValidColor(ColorBox.Text))
             {
                 s.Color = ColorBox.Text.Trim();
@@ -130,7 +132,11 @@ namespace Windows4Windows
 
         private void Defaults_Click(object sender, RoutedEventArgs e)
         {
-            var defaults = new AppSettings { StartWithWindows = _manager?.Settings.StartWithWindows ?? false };
+            var defaults = new AppSettings
+            {
+                StartWithWindows = _manager?.Settings.StartWithWindows ?? false,
+                CheckForUpdates = _manager?.Settings.CheckForUpdates ?? true
+            };
             Load(defaults);
             Save();
         }

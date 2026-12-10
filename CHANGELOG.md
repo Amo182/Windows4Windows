@@ -3,6 +3,23 @@
 Toutes les évolutions de Windows4Windows, version par version.
 Numérotation **Vx.y.z** : x = version majeure, y = nouvelles fonctionnalités, z = corrections.
 
+## [V0.4.0] - 2026-12-10
+
+### Nouveautés
+- Nouvelle icône de l'application (grille de zones), dans la zone de notification, l'Explorateur et l'installateur.
+- Installateur `Windows4Windows-Setup-Vx.y.z.exe` : installation sans droits administrateur,
+  raccourci dans le menu Démarrer, option de lancement avec Windows, désinstallation depuis les Paramètres Windows.
+- La désinstallation remet automatiquement sur le bureau les fichiers rangés dans les zones.
+- Mises à jour automatiques : l'app vérifie les nouvelles versions sur GitHub au lancement puis chaque jour,
+  affiche la note de version et, si vous acceptez, télécharge et installe la mise à jour puis redémarre.
+  Boutons « Plus tard » et « Ignorer cette version ».
+- Menu « Rechercher les mises à jour » dans l'icône près de l'horloge, et option pour désactiver la vérification
+  dans la configuration.
+
+### Limites connues
+- La mise à jour automatique fonctionne avec la version installée. La version portable (.exe seul)
+  ouvre la page de téléchargement.
+
 ## [V0.3.0] - 2026-12-10
 
 ### Nouveautés

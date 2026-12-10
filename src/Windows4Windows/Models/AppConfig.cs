@@ -65,5 +65,11 @@ namespace Windows4Windows.Models
 
         /// <summary>Lancer Windows4Windows à l'ouverture de session.</summary>
         public bool StartWithWindows { get; set; }
+
+        /// <summary>Vérifier au lancement (puis chaque jour) si une nouvelle version est publiée sur GitHub.</summary>
+        public bool CheckForUpdates { get; set; } = true;
+
+        /// <summary>Version que l'utilisateur a choisi d'ignorer (ex. : « V0.4.1 »).</summary>
+        public string? SkippedVersion { get; set; }
     }
 }

@@ -1,5 +1,8 @@
 using System;
 using System.Drawing;
+using System.Linq;
+using System.Threading.Tasks;
+using System.Windows.Threading;
 using System.Reflection;
 using System.Windows;
 using Windows4Windows.Services;
@@ -28,6 +31,15 @@ namespace Windows4Windows
         protected override void OnStartup(StartupEventArgs e)
         {
             base.OnStartup(e);
+
+            // Mode utilisé par le désinstallateur : remettre les fichiers sur le bureau puis quitter.
+            if (e.Args.Contains("--restore-desktop", StringComparer.OrdinalIgnoreCase))
+            {
+                FenceManager.RestoreForUninstall();
+                _stopped = true;
+                Shutdown();
+                return;
+            }
 
             // Une seule instance à la fois, sinon les zones seraient dupliquées.
             _singleInstance = new System.Threading.Mutex(true, @"Local\Windows4Windows.SingleInstance", out var isFirst);
@@ -59,11 +71,12 @@ namespace Windows4Windows
             menu.Items.Add(_hideIconsItem);
             menu.Items.Add("Remettre toutes les icônes sur le bureau…", null, (_, _) => RestoreEverything());
             menu.Items.Add(new Forms.ToolStripSeparator());
+            menu.Items.Add("Rechercher les mises à jour", null, async (_, _) => await CheckForUpdatesAsync(true));
             menu.Items.Add("Quitter", null, (_, _) => Quit());
 
             _trayIcon = new Forms.NotifyIcon
             {
-                Icon = SystemIcons.Application,
+                Icon = LoadAppIcon(),
                 Text = $"Windows4Windows {VersionLabel}",
                 ContextMenuStrip = menu,
                 Visible = true
@@ -73,6 +86,81 @@ namespace Windows4Windows
             SessionEnding += (_, _) => StopManager();
             AppDomain.CurrentDomain.ProcessExit += (_, _) => StopManager();
             DispatcherUnhandledException += (_, _) => StopManager();
+
+            // Vérification des mises à jour : 15 s après le lancement, puis toutes les 24 h.
+            var updateTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(15) };
+            updateTimer.Tick += async (_, _) =>
+            {
+                updateTimer.Interval = TimeSpan.FromHours(24);
+                await CheckForUpdatesAsync(false);
+            };
+            updateTimer.Start();
+        }
+
+        private static Icon LoadAppIcon()
+        {
+            try
+            {
+                if (Environment.ProcessPath != null)
+                {
+                    var icon = Icon.ExtractAssociatedIcon(Environment.ProcessPath);
+                    if (icon != null)
+                    {
+                        return icon;
+                    }
+                }
+            }
+            catch (Exception)
+            {
+            }
+            return SystemIcons.Application;
+        }
+
+        private UpdateWindow? _updateWindow;
+
+        /// <param name="manual">true quand l'utilisateur le demande : on affiche aussi « à jour » et les erreurs.</param>
+        private async Task CheckForUpdatesAsync(bool manual)
+        {
+            if (_manager == null || _updateWindow != null)
+            {
+                return;
+            }
+            if (!manual && !_manager.Settings.CheckForUpdates)
+            {
+                return;
+            }
+            ReleaseInfo? release;
+            try
+            {
+                release = await UpdateService.CheckAsync();
+            }
+            catch (Exception ex)
+            {
+                if (manual)
+                {
+                    MessageBox.Show($"Impossible de vérifier les mises à jour.\n\n{ex.Message}", "Windows4Windows",
+                        MessageBoxButton.OK, MessageBoxImage.Warning);
+                }
+                return;
+            }
+
+            if (release == null)
+            {
+                if (manual)
+                {
+                    MessageBox.Show($"Vous avez la dernière version ({VersionLabel}).", "Windows4Windows",
+                        MessageBoxButton.OK, MessageBoxImage.Information);
+                }
+                return;
+            }
+            if (!manual && string.Equals(release.Tag, _manager.Settings.SkippedVersion, StringComparison.OrdinalIgnoreCase))
+            {
+                return;
+            }
+
+            _updateWindow = new UpdateWindow(release, _manager, Quit);
+            _updateWindow.Closed += (_, _) => _updateWindow = null;
+            _updateWindow.Show();
         }
 
         private void RestoreEverything()

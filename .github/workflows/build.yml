@@ -34,6 +34,18 @@ jobs:
           -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true
           -o publish
 
+      - name: Installer Inno Setup si besoin
+        shell: pwsh
+        run: |
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) { choco install innosetup -y --no-progress | Out-Null }
+          if (-not (Test-Path $iscc)) { Write-Error "Inno Setup introuvable"; exit 1 }
+          "ISCC=$iscc" >> $env:GITHUB_ENV
+
+      - name: Fabriquer l'installateur
+        shell: pwsh
+        run: '& $env:ISCC /Qp "/DAppVersion=${{ steps.version.outputs.version }}" "/DSourceExe=..\publish\Windows4Windows.exe" installer\Windows4Windows.iss'
+
       - name: Renommer avec la version
         shell: pwsh
         run: Rename-Item publish/Windows4Windows.exe "Windows4Windows-V${{ steps.version.outputs.version }}.exe"
@@ -41,4 +53,6 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: Windows4Windows-V${{ steps.version.outputs.version }}
-          path: publish/Windows4Windows-V${{ steps.version.outputs.version }}.exe
+          path: |
+            publish/Windows4Windows-V${{ steps.version.outputs.version }}.exe
+            publish/Windows4Windows-Setup-V${{ steps.version.outputs.version }}.exe

@@ -9,6 +9,20 @@ namespace Windows4Windows.Services
         private const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
         private const string ValueName = "Windows4Windows";
 
+        /// <summary>Le lancement automatique est-il déjà enregistré (par l'app ou par l'installateur) ?</summary>
+        public static bool IsEnabled()
+        {
+            try
+            {
+                using var key = Registry.CurrentUser.OpenSubKey(RunKey, false);
+                return key?.GetValue(ValueName) != null;
+            }
+            catch (Exception)
+            {
+                return false;
+            }
+        }
+
         public static void Apply(bool enabled)
         {
             try
