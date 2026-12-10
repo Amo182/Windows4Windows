@@ -57,6 +57,41 @@ namespace Windows4Windows.Services
 
         public static bool Exists(string path) => File.Exists(path) || Directory.Exists(path);
 
+        public static bool IsHidden(string path)
+        {
+            try
+            {
+                return (File.GetAttributes(path) & FileAttributes.Hidden) != 0;
+            }
+            catch (Exception)
+            {
+                return false;
+            }
+        }
+
+        /// <summary>
+        /// Cache ou montre un fichier du bureau (attribut « Caché »). Renvoie false si impossible,
+        /// par exemple pour le bureau public qui demande des droits administrateur.
+        /// </summary>
+        public static bool SetHidden(string path, bool hidden)
+        {
+            try
+            {
+                var attributes = File.GetAttributes(path);
+                var updated = hidden ? attributes | FileAttributes.Hidden : attributes & ~FileAttributes.Hidden;
+                if (updated != attributes)
+                {
+                    File.SetAttributes(path, updated);
+                    NativeMethods.SHChangeNotify(NativeMethods.SHCNE_ATTRIBUTES, NativeMethods.SHCNF_PATHW, path, IntPtr.Zero);
+                }
+                return true;
+            }
+            catch (Exception)
+            {
+                return false;
+            }
+        }
+
         // --- Affichage / masquage des icônes de Windows (comme clic droit > Affichage > Afficher les icônes du bureau) ---
 
         private static IntPtr FindDefView()

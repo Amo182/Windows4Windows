@@ -3,6 +3,19 @@
 Toutes les évolutions de Windows4Windows, version par version.
 Numérotation **Vx.y.z** : x = version majeure, y = nouvelles fonctionnalités, z = corrections.
 
+## [V0.2.2] - 2026-12-10
+
+### Nouveautés
+- Une icône du bureau rangée dans une zone n'apparaît plus en double sur le bureau Windows :
+  l'app lui met l'attribut « Caché » tant qu'elle est dans une zone. Le fichier ne bouge pas.
+- Elle redevient visible sur le bureau si on la retire de la zone, si on supprime la zone ou quand on quitte l'app.
+  Elle est cachée de nouveau au prochain lancement.
+- Les fichiers que l'utilisateur avait déjà cachés lui-même ne sont jamais modifiés.
+
+### Limites connues
+- Si l'Explorateur affiche les fichiers cachés, ces icônes restent visibles en semi-transparence sur le bureau.
+- Les icônes du bureau public (communes à tous les utilisateurs) ne peuvent pas être cachées sans droits administrateur.
+
 ## [V0.2.1] - 2026-12-10
 
 ### Corrections

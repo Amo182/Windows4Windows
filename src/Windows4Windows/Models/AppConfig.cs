@@ -10,6 +10,12 @@ namespace Windows4Windows.Models
 
         /// <summary>Masquer les icônes Windows du bureau (elles restent visibles dans les zones).</summary>
         public bool HideDesktopIcons { get; set; }
+
+        /// <summary>
+        /// Fichiers du bureau que l'app a marqués « cachés » parce qu'ils sont rangés dans une zone.
+        /// Seuls ceux-là sont rendus visibles à nouveau (on ne touche pas aux fichiers déjà cachés par l'utilisateur).
+        /// </summary>
+        public List<string> HiddenByApp { get; set; } = new();
     }
 
     public class FenceConfig

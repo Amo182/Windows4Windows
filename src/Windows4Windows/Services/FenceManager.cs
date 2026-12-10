@@ -48,6 +48,10 @@ namespace Windows4Windows.Services
             foreach (var fence in _config.Fences)
             {
                 OpenWindow(fence);
+                foreach (var path in fence.Items)
+                {
+                    HideFromDesktop(path);
+                }
             }
 
             if (_config.HideDesktopIcons)
@@ -64,11 +68,20 @@ namespace Windows4Windows.Services
             RequestSave();
         }
 
+        private bool _stopping;
+
         public void Stop()
         {
+            _stopping = true;
+            _saveTimer.Dispatcher.BeginInvoke(new Action(_saveTimer.Stop));
             foreach (var watcher in _watchers)
             {
                 watcher.Dispose();
+            }
+            // Quand l'app est fermée, toutes les icônes rangées redeviennent visibles sur le bureau.
+            foreach (var path in _config.HiddenByApp.ToList())
+            {
+                ShowOnDesktop(path);
             }
             SaveNow();
             foreach (var window in _windows)
@@ -107,6 +120,10 @@ namespace Windows4Windows.Services
                 return;
             }
             _config.Fences.Remove(fence);
+            foreach (var path in fence.Items)
+            {
+                ShowOnDesktop(path);
+            }
             var window = _windows.FirstOrDefault(w => w.Config == fence);
             if (window != null)
             {
@@ -136,6 +153,7 @@ namespace Windows4Windows.Services
             RemoveItemEverywhere(path);
             target.Items.Add(path);
             WindowFor(target)?.AddItem(path);
+            HideFromDesktop(path);
             RequestSave();
         }
 
@@ -143,6 +161,7 @@ namespace Windows4Windows.Services
         {
             fence.Items.RemoveAll(p => string.Equals(p, path, StringComparison.OrdinalIgnoreCase));
             WindowFor(fence)?.RemoveItem(path);
+            ShowOnDesktop(path);
 
             // Bureau Windows masqué : l'icône retirée retourne dans la zone « Bureau ».
             if (_config.HideDesktopIcons && DesktopIcons.IsOnDesktop(path) && !fence.IsCatchAll)
@@ -150,6 +169,7 @@ namespace Windows4Windows.Services
                 var catchAll = EnsureCatchAll();
                 catchAll.Items.Add(path);
                 WindowFor(catchAll)?.AddItem(path);
+                HideFromDesktop(path);
             }
             RequestSave();
         }
@@ -166,6 +186,43 @@ namespace Windows4Windows.Services
         }
 
         private FenceWindow? WindowFor(FenceConfig fence) => _windows.FirstOrDefault(w => w.Config == fence);
+
+        // --- Cacher du bureau les fichiers rangés dans une zone ---
+
+        /// <summary>Marque « caché » un fichier du bureau rangé dans une zone, pour éviter le doublon.</summary>
+        private void HideFromDesktop(string path)
+        {
+            if (!DesktopIcons.IsOnDesktop(path) ||
+                _config.HiddenByApp.Contains(path, StringComparer.OrdinalIgnoreCase))
+            {
+                return;
+            }
+            // Fichier déjà caché par l'utilisateur : on n'y touche pas.
+            if (DesktopIcons.IsHidden(path))
+            {
+                return;
+            }
+            if (DesktopIcons.SetHidden(path, true))
+            {
+                _config.HiddenByApp.Add(path);
+                RequestSave();
+            }
+        }
+
+        /// <summary>Rend visible un fichier que l'app avait caché.</summary>
+        private void ShowOnDesktop(string path)
+        {
+            var index = _config.HiddenByApp.FindIndex(p => string.Equals(p, path, StringComparison.OrdinalIgnoreCase));
+            if (index < 0)
+            {
+                return;
+            }
+            if (!DesktopIcons.Exists(path) || DesktopIcons.SetHidden(path, false))
+            {
+                _config.HiddenByApp.RemoveAt(index);
+                RequestSave();
+            }
+        }
 
         // --- Masquer le bureau Windows ---
 
@@ -219,6 +276,7 @@ namespace Windows4Windows.Services
             {
                 catchAll.Items.Add(path);
                 WindowFor(catchAll)?.AddItem(path);
+                HideFromDesktop(path);
             }
         }
 
@@ -268,11 +326,13 @@ namespace Windows4Windows.Services
             var catchAll = EnsureCatchAll();
             catchAll.Items.Add(path);
             WindowFor(catchAll)?.AddItem(path);
+            HideFromDesktop(path);
             RequestSave();
         }
 
         private void OnDeleted(string path)
         {
+            _config.HiddenByApp.RemoveAll(p => string.Equals(p, path, StringComparison.OrdinalIgnoreCase));
             RemoveItemEverywhere(path);
             RequestSave();
         }
@@ -285,6 +345,11 @@ namespace Windows4Windows.Services
                 OnCreated(newPath);
                 return;
             }
+            var hiddenIndex = _config.HiddenByApp.FindIndex(p => string.Equals(p, oldPath, StringComparison.OrdinalIgnoreCase));
+            if (hiddenIndex >= 0)
+            {
+                _config.HiddenByApp[hiddenIndex] = newPath;
+            }
             var index = fence.Items.FindIndex(p => string.Equals(p, oldPath, StringComparison.OrdinalIgnoreCase));
             fence.Items[index] = newPath;
             WindowFor(fence)?.ReplaceItem(oldPath, newPath);
@@ -295,6 +360,10 @@ namespace Windows4Windows.Services
 
         public void RequestSave()
         {
+            if (_stopping)
+            {
+                return;
+            }
             _saveTimer.Stop();
             _saveTimer.Start();
         }
