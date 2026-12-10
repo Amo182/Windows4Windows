@@ -5,11 +5,19 @@ namespace Windows4Windows
 {
     internal static class NativeMethods
     {
+        public const int GWL_STYLE = -16;
         public const int GWL_EXSTYLE = -20;
+        public const int WS_MAXIMIZEBOX = 0x00010000;
+        public const int WS_MINIMIZEBOX = 0x00020000;
         public const int WS_EX_TOOLWINDOW = 0x00000080;
         public const int WS_EX_APPWINDOW = 0x00040000;
 
         public const int WM_WINDOWPOSCHANGING = 0x0046;
+        public const int WM_NCLBUTTONDBLCLK = 0x00A3;
+        public const int WM_SYSCOMMAND = 0x0112;
+
+        public const long SC_MINIMIZE = 0xF020;
+        public const long SC_MAXIMIZE = 0xF030;
 
         public const uint SWP_NOSIZE = 0x0001;
         public const uint SWP_NOMOVE = 0x0002;

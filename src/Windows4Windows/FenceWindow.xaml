@@ -12,9 +12,11 @@
         ShowInTaskbar="False"
         ShowActivated="False">
 
-    <!-- WindowChrome : la barre de titre sert à déplacer la zone, les bords à l'étirer. -->
+    <!-- WindowChrome : seuls les bords servent à étirer la zone. Le déplacement par la barre
+         de titre est géré par l'app (pas par Windows) pour éviter l'agrandissement au double-clic
+         et l'ancrage automatique sur les bords de l'écran. -->
     <WindowChrome.WindowChrome>
-        <WindowChrome CaptionHeight="28"
+        <WindowChrome CaptionHeight="0"
                       ResizeBorderThickness="6"
                       GlassFrameThickness="0"
                       CornerRadius="0"
@@ -31,7 +33,13 @@
                 <RowDefinition Height="*" />
             </Grid.RowDefinitions>
 
-            <Border Grid.Row="0" CornerRadius="6,6,0,0" Background="#33FFFFFF">
+            <Border x:Name="TitleBar"
+                    Grid.Row="0" CornerRadius="6,6,0,0" Background="#33FFFFFF"
+                    Cursor="SizeAll"
+                    MouseLeftButtonDown="TitleBar_MouseLeftButtonDown"
+                    MouseMove="TitleBar_MouseMove"
+                    MouseLeftButtonUp="TitleBar_MouseLeftButtonUp"
+                    LostMouseCapture="TitleBar_LostMouseCapture">
                 <TextBlock Text="{Binding Title, RelativeSource={RelativeSource AncestorType=Window}}"
                            Foreground="White"
                            FontSize="13"
