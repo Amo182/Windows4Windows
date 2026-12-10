@@ -1,3 +1,4 @@
+using System.Linq;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
@@ -42,12 +43,24 @@ namespace Windows4Windows
                 Swatches.Children.Add(swatch);
             }
 
+            foreach (var style in FenceStyles.All)
+            {
+                var radio = new RadioButton { Content = style, GroupName = "Style", Margin = new Thickness(0, 0, 14, 0), Tag = style };
+                radio.Checked += (_, _) => OnAnyChange();
+                StylePanel.Children.Add(radio);
+            }
+
             Load(manager.Settings);
         }
 
         private void Load(AppSettings s)
         {
             _loading = true;
+            foreach (RadioButton radio in StylePanel.Children)
+            {
+                radio.IsChecked = (string)radio.Tag == s.Style;
+            }
+            CountCheck.IsChecked = s.ShowCount;
             ColorBox.Text = s.Color;
             OpacitySlider.Value = s.Opacity * 100;
             HoverCheck.IsChecked = s.HoverEnabled;
@@ -68,6 +81,14 @@ namespace Windows4Windows
             RadiusLabel.Text = $"Arrondi des coins : {RadiusSlider.Value:0} px";
             HoverSlider.IsEnabled = HoverCheck.IsChecked == true;
             ColorPreview.Background = new SolidColorBrush(FenceWindow.ParseColor(ColorBox.Text));
+            var selected = StylePanel.Children.OfType<RadioButton>().FirstOrDefault(r => r.IsChecked == true)?.Tag as string;
+            StyleHint.Text = selected switch
+            {
+                FenceStyles.Acrylic => "Verre dépoli : le fond d'écran est flouté derrière les zones.",
+                FenceStyles.Minimal => "Aucun fond au repos, il apparaît au survol. Seul le titre souligné reste visible.",
+                FenceStyles.Cards => "Fond sombre et une couleur d'accent par zone (clic droit sur la barre > Couleur de la zone).",
+                _ => "Le style d'origine : fond uni semi-transparent et titre centré."
+            };
         }
 
         private void Save()
@@ -81,6 +102,14 @@ namespace Windows4Windows
                 return;
             }
             var s = _manager.Settings;
+            foreach (RadioButton radio in StylePanel.Children)
+            {
+                if (radio.IsChecked == true)
+                {
+                    s.Style = (string)radio.Tag;
+                }
+            }
+            s.ShowCount = CountCheck.IsChecked == true;
             s.Opacity = OpacitySlider.Value / 100;
             s.HoverEnabled = HoverCheck.IsChecked == true;
             s.HoverOpacity = HoverSlider.Value / 100;

@@ -68,6 +68,14 @@ namespace Windows4Windows.Services
             RequestSave();
         }
 
+        /// <summary>Change la couleur propre à une zone (null = couleur par défaut du style).</summary>
+        public void SetFenceColor(FenceConfig fence, string? color)
+        {
+            fence.AccentColor = color;
+            WindowFor(fence)?.ApplySettings(_config.Settings);
+            RequestSave();
+        }
+
         /// <summary>Position et taille des autres zones, pour l'aimantation.</summary>
         public IEnumerable<Rect> OtherFenceBounds(FenceWindow self) =>
             _windows.Where(w => w != self && w.IsVisible)
@@ -78,6 +86,7 @@ namespace Windows4Windows.Services
         {
             UndoHiddenAttributes();
             MigrateStoredItems();
+            UnprotectOrphans();
 
             // Oublier les éléments qui n'existent plus (supprimés pendant que l'app était fermée).
             foreach (var fence in _config.Fences)
@@ -209,12 +218,110 @@ namespace Windows4Windows.Services
             {
                 return false;
             }
-            if (!DesktopIcons.Exists(path) || DesktopIcons.SetProtected(path, false))
+            // Sécurité : on ne modifie les attributs que des fichiers du Bureau.
+            if (!DesktopIcons.Exists(path) || !DesktopIcons.IsOnDesktop(path) || DesktopIcons.SetProtected(path, false))
             {
                 _config.ProtectedByApp.RemoveAt(index);
                 return true;
             }
+            Log.Error($"Impossible de rendre visible {path}");
             return false;
+        }
+
+        /// <summary>Fichiers protégés par l'app qui ne sont plus dans aucune zone : on les rend visibles.</summary>
+        private void UnprotectOrphans()
+        {
+            var assigned = new HashSet<string>(_config.Fences.SelectMany(f => f.Items), StringComparer.OrdinalIgnoreCase);
+            foreach (var path in _config.ProtectedByApp.Where(p => !assigned.Contains(p)).ToList())
+            {
+                Unprotect(path);
+            }
+        }
+
+        /// <summary>
+        /// Éléments du Bureau invisibles (Caché + Système) qui ne sont rangés dans aucune zone :
+        /// typiquement après une configuration perdue. desktop.ini et thumbs.db sont ignorés.
+        /// </summary>
+        public List<string> FindInvisibleDesktopItems()
+        {
+            var assigned = new HashSet<string>(_config.Fences.SelectMany(f => f.Items), StringComparer.OrdinalIgnoreCase);
+            var result = new List<string>();
+            foreach (var folder in DesktopIcons.DesktopFolders().Distinct(StringComparer.OrdinalIgnoreCase))
+            {
+                if (string.IsNullOrEmpty(folder) || !Directory.Exists(folder))
+                {
+                    continue;
+                }
+                foreach (var entry in Directory.EnumerateFileSystemEntries(folder))
+                {
+                    var name = Path.GetFileName(entry);
+                    if (name.Equals("desktop.ini", StringComparison.OrdinalIgnoreCase) ||
+                        name.Equals("thumbs.db", StringComparison.OrdinalIgnoreCase) ||
+                        assigned.Contains(entry))
+                    {
+                        continue;
+                    }
+                    try
+                    {
+                        const FileAttributes flags = FileAttributes.Hidden | FileAttributes.System;
+                        if ((File.GetAttributes(entry) & flags) == flags)
+                        {
+                            result.Add(entry);
+                        }
+                    }
+                    catch (Exception ex)
+                    {
+                        Log.Error($"Lecture des attributs impossible : {entry}", ex);
+                    }
+                }
+            }
+            return result;
+        }
+
+        /// <summary>Rend visibles les éléments donnés. Renvoie le nombre d'éléments réparés.</summary>
+        public int RepairInvisibleItems(IEnumerable<string> paths)
+        {
+            var count = 0;
+            foreach (var path in paths)
+            {
+                if (DesktopIcons.IsOnDesktop(path) && DesktopIcons.SetProtected(path, false))
+                {
+                    _config.ProtectedByApp.RemoveAll(p => string.Equals(p, path, StringComparison.OrdinalIgnoreCase));
+                    count++;
+                }
+            }
+            Log.Info($"Réparation : {count} élément(s) rendus visibles");
+            RequestSave();
+            return count;
+        }
+
+        // --- Glisser une icône hors de la zone (vers l'Explorateur) ---
+
+        /// <summary>
+        /// Avant de glisser une icône vers l'extérieur, on retire temporairement les attributs Caché + Système
+        /// pour que la copie faite par l'Explorateur soit visible. Ils sont remis peu après.
+        /// </summary>
+        public void BeginExternalDrag(string path)
+        {
+            if (_config.ProtectedByApp.Contains(path, StringComparer.OrdinalIgnoreCase))
+            {
+                DesktopIcons.SetProtected(path, false);
+            }
+        }
+
+        public void EndExternalDrag(string path)
+        {
+            // La copie de l'Explorateur peut démarrer juste après le dépôt : on attend un peu avant de recacher.
+            var timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(3) };
+            timer.Tick += (_, _) =>
+            {
+                timer.Stop();
+                if (_config.ProtectedByApp.Contains(path, StringComparer.OrdinalIgnoreCase) && DesktopIcons.Exists(path))
+                {
+                    DesktopIcons.SetProtected(path, true);
+                }
+            };
+            timer.Start();
         }
 
         // --- Zones ---
@@ -500,9 +607,10 @@ namespace Windows4Windows.Services
                     watcher.EnableRaisingEvents = true;
                     _watchers.Add(watcher);
                 }
-                catch (Exception)
+                catch (Exception ex)
                 {
                     // Dossier inaccessible : on continue sans surveillance pour celui-ci.
+                    Log.Error($"Surveillance impossible de {folder}", ex);
                 }
             }
         }
@@ -564,9 +672,10 @@ namespace Windows4Windows.Services
             {
                 ConfigStore.Save(_config);
             }
-            catch (Exception)
+            catch (Exception ex)
             {
                 // Échec d'écriture (disque plein, droits) : on réessaiera au prochain changement.
+                Log.Error("Enregistrement de la configuration impossible", ex);
             }
         }
     }

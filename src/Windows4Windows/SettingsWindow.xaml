@@ -18,6 +18,15 @@
 
     <StackPanel Margin="14">
 
+        <GroupBox Header="Style">
+            <StackPanel>
+                <WrapPanel x:Name="StylePanel" />
+                <TextBlock x:Name="StyleHint" Foreground="Gray" TextWrapping="Wrap" Margin="0,4,0,0" />
+                <CheckBox x:Name="CountCheck" Content="Afficher le nombre d'icônes dans la barre de titre"
+                          Margin="0,6,0,0" Checked="Changed" Unchecked="Changed" />
+            </StackPanel>
+        </GroupBox>
+
         <GroupBox Header="Couleur">
             <StackPanel>
                 <WrapPanel x:Name="Swatches" Margin="0,0,0,6" />

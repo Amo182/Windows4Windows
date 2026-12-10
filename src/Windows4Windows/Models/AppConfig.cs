@@ -42,6 +42,12 @@ namespace Windows4Windows.Models
         /// <summary>Chemins complets des fichiers et dossiers rangés dans la zone.</summary>
         public List<string> Items { get; set; } = new();
 
+        /// <summary>Couleur propre à la zone (#RRGGBB), ou null pour la couleur par défaut du style.</summary>
+        public string? AccentColor { get; set; }
+
+        /// <summary>Zone repliée sur sa barre de titre (sa hauteur dépliée reste dans <see cref="Height"/>).</summary>
+        public bool Collapsed { get; set; }
+
         /// <summary>Zone « Bureau » qui recueille les icônes non rangées quand le bureau Windows est masqué.</summary>
         public bool IsCatchAll { get; set; }
     }
@@ -49,6 +55,12 @@ namespace Windows4Windows.Models
     /// <summary>Réglages du menu de configuration, communs à toutes les zones.</summary>
     public class AppSettings
     {
+        /// <summary>Style visuel des zones : Classique, Acrylique, Minimaliste ou Cartes.</summary>
+        public string Style { get; set; } = FenceStyles.Classic;
+
+        /// <summary>Afficher le nombre d'icônes dans la barre de titre.</summary>
+        public bool ShowCount { get; set; } = true;
+
         /// <summary>Couleur de fond des zones, au format #RRGGBB.</summary>
         public string Color { get; set; } = "#202020";
 
@@ -78,5 +90,16 @@ namespace Windows4Windows.Models
 
         /// <summary>Version que l'utilisateur a choisi d'ignorer (ex. : « V0.4.1 »).</summary>
         public string? SkippedVersion { get; set; }
+    }
+
+    /// <summary>Noms des styles visuels proposés dans la configuration.</summary>
+    public static class FenceStyles
+    {
+        public const string Classic = "Classique";
+        public const string Acrylic = "Acrylique";
+        public const string Minimal = "Minimaliste";
+        public const string Cards = "Cartes";
+
+        public static readonly string[] All = { Classic, Acrylic, Minimal, Cards };
     }
 }

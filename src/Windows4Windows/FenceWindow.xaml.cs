@@ -59,6 +59,7 @@ namespace Windows4Windows
             _view.Filter = MatchesSearch;
             UpdateEmptyHint();
             ApplySettings(manager.Settings);
+            ApplyCollapsed();
 
             LocationChanged += (_, _) => RememberBounds();
             SizeChanged += (_, _) => RememberBounds();
@@ -106,6 +107,7 @@ namespace Windows4Windows
             var visibleCount = searching ? _items.Count(i => MatchesSearch(i)) : _items.Count;
             EmptyHint.Text = searching ? "Aucun résultat" : "Glissez des icônes du bureau ici";
             EmptyHint.Visibility = visibleCount == 0 ? Visibility.Visible : Visibility.Collapsed;
+            CountText.Text = searching ? $"{visibleCount}/{_items.Count}" : _items.Count.ToString(CultureInfo.CurrentCulture);
         }
 
         // --- Recherche dans la zone ---
@@ -186,7 +188,11 @@ namespace Windows4Windows
             Config.Left = Left;
             Config.Top = Top;
             Config.Width = ActualWidth > 0 ? ActualWidth : Width;
-            Config.Height = ActualHeight > 0 ? ActualHeight : Height;
+            // Zone repliée : on garde sa hauteur dépliée.
+            if (!Config.Collapsed && !_applyingCollapse)
+            {
+                Config.Height = ActualHeight > 0 ? ActualHeight : Height;
+            }
             _manager.RequestSave();
         }
 
@@ -208,6 +214,8 @@ namespace Windows4Windows
 
         private void TitleMenu_Opened(object sender, RoutedEventArgs e)
         {
+            BuildColorMenu();
+            CollapseMenuItem.Header = Config.Collapsed ? "Déplier la zone" : "Replier la zone";
             DeleteMenuItem.IsEnabled = _manager.CanDelete(Config);
             DeleteMenuItem.ToolTip = DeleteMenuItem.IsEnabled
                 ? null
@@ -244,6 +252,7 @@ namespace Windows4Windows
             {
                 Config.Title = value;
                 Title = value;
+                RefreshTitle();
                 _manager.RequestSave();
             }
         }
@@ -269,18 +278,207 @@ namespace Windows4Windows
         private SolidColorBrush _background = new(Color.FromArgb(0x99, 0x20, 0x20, 0x20));
         private bool _mouseInside;
 
+        private string _style = FenceStyles.Classic;
+
+        /// <summary>Applique le style visuel choisi (Classique, Acrylique, Minimaliste, Cartes) et la couleur de la zone.</summary>
         public void ApplySettings(AppSettings settings)
         {
+            _style = FenceStyles.All.Contains(settings.Style) ? settings.Style : FenceStyles.Classic;
             var radius = Math.Max(0, Math.Min(20, settings.CornerRadius));
+            var accent = Config.AccentColor != null ? ParseColor(Config.AccentColor) : (Color?)null;
+            var white = Colors.White;
+
             Frame.CornerRadius = new CornerRadius(radius);
             TitleBar.CornerRadius = new CornerRadius(radius, radius, 0, 0);
+            TitleBar.BorderThickness = new Thickness(0);
+            Frame.BorderThickness = new Thickness(1);
+            AccentBar.Visibility = Visibility.Collapsed;
+            AccentDot.Visibility = Visibility.Collapsed;
+            TitleText.HorizontalAlignment = HorizontalAlignment.Left;
+            TitleText.FontWeight = FontWeights.SemiBold;
+            CountBadge.Visibility = settings.ShowCount ? Visibility.Visible : Visibility.Collapsed;
+
+            switch (_style)
+            {
+                case FenceStyles.Acrylic:
+                    Frame.BorderBrush = new SolidColorBrush(WithAlpha(white, 0.18));
+                    TitleBar.Background = new SolidColorBrush(accent.HasValue ? WithAlpha(accent.Value, 0.35) : WithAlpha(white, 0.06));
+                    TitleBar.BorderThickness = new Thickness(0, 0, 0, 1);
+                    TitleBar.BorderBrush = new SolidColorBrush(WithAlpha(white, 0.10));
+                    break;
+
+                case FenceStyles.Minimal:
+                    Frame.BorderBrush = Brushes.Transparent;
+                    TitleBar.Background = Brushes.Transparent;
+                    TitleBar.BorderThickness = new Thickness(0, 0, 0, 1);
+                    TitleBar.BorderBrush = new SolidColorBrush(accent ?? WithAlpha(white, 0.6));
+                    TitleBar.CornerRadius = new CornerRadius(0);
+                    TitleText.FontWeight = FontWeights.Normal;
+                    CountBadge.Visibility = Visibility.Collapsed;
+                    break;
+
+                case FenceStyles.Cards:
+                    var cardAccent = accent ?? DefaultAccent();
+                    Frame.BorderThickness = new Thickness(0);
+                    TitleBar.Background = Brushes.Transparent;
+                    AccentBar.Background = new SolidColorBrush(cardAccent);
+                    AccentBar.CornerRadius = new CornerRadius(radius, radius, 0, 0);
+                    AccentBar.Visibility = Visibility.Visible;
+                    AccentDot.Background = new SolidColorBrush(cardAccent);
+                    AccentDot.Visibility = Visibility.Visible;
+                    break;
+
+                default: // Classique
+                    Frame.BorderBrush = new SolidColorBrush(WithAlpha(white, 0.33));
+                    TitleBar.Background = new SolidColorBrush(accent.HasValue ? WithAlpha(accent.Value, 0.55) : WithAlpha(white, 0.2));
+                    TitleText.HorizontalAlignment = HorizontalAlignment.Center;
+                    TitleText.FontWeight = FontWeights.Normal;
+                    break;
+            }
 
             _background = new SolidColorBrush(WithAlpha(ParseColor(settings.Color), TargetOpacity(settings)));
             Frame.Background = _background;
+            RefreshTitle();
+            ApplyBlur();
         }
 
-        private double TargetOpacity(AppSettings settings) =>
-            _mouseInside && settings.HoverEnabled ? settings.HoverOpacity : settings.Opacity;
+        /// <summary>Couleur d'accent par défaut du style Cartes : différente pour chaque zone, stable d'un lancement à l'autre.</summary>
+        private Color DefaultAccent()
+        {
+            string[] palette = { "#4FC3F7", "#FFB74D", "#81C784", "#BA68C8", "#E57373", "#4DB6AC", "#F06292", "#AED581" };
+            // Hachage simple et stable (string.GetHashCode change à chaque lancement).
+            var hash = Config.Id.Aggregate(17, (h, c) => unchecked(h * 31 + c)) & 0x7fffffff;
+            var index = hash % palette.Length;
+            return ParseColor(palette[index]);
+        }
+
+        private void RefreshTitle()
+        {
+            TitleText.Text = _style == FenceStyles.Minimal ? Config.Title.ToUpperInvariant() : Config.Title;
+        }
+
+        /// <summary>Flou du fond d'écran derrière la zone (style Acrylique), désactivé pour les autres styles.</summary>
+        private void ApplyBlur()
+        {
+            var hwnd = new WindowInteropHelper(this).Handle;
+            if (hwnd == IntPtr.Zero)
+            {
+                return; // Appliqué plus tard, dans OnSourceInitialized.
+            }
+            var enable = _style == FenceStyles.Acrylic;
+            try
+            {
+                var policy = new NativeMethods.AccentPolicy
+                {
+                    AccentState = enable ? NativeMethods.ACCENT_ENABLE_BLURBEHIND : NativeMethods.ACCENT_DISABLED
+                };
+                var size = Marshal.SizeOf(policy);
+                var ptr = Marshal.AllocHGlobal(size);
+                try
+                {
+                    Marshal.StructureToPtr(policy, ptr, false);
+                    var data = new NativeMethods.WindowCompositionAttributeData
+                    {
+                        Attribute = NativeMethods.WCA_ACCENT_POLICY,
+                        Data = ptr,
+                        SizeOfData = size
+                    };
+                    NativeMethods.SetWindowCompositionAttribute(hwnd, ref data);
+                }
+                finally
+                {
+                    Marshal.FreeHGlobal(ptr);
+                }
+
+                // Windows 11 : coins arrondis par le système pour que le flou suive la forme de la zone.
+                var corner = enable ? NativeMethods.DWMWCP_ROUND : NativeMethods.DWMWCP_DONOTROUND;
+                NativeMethods.DwmSetWindowAttribute(hwnd, NativeMethods.DWMWA_WINDOW_CORNER_PREFERENCE, ref corner, sizeof(int));
+            }
+            catch (Exception ex)
+            {
+                Log.Error("Flou d'arrière-plan indisponible", ex);
+            }
+        }
+
+        // --- Zone repliée sur sa barre de titre ---
+
+        private const double CollapsedHeight = 30;
+
+        private void CollapseButton_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
+        {
+            ToggleCollapsed();
+            e.Handled = true;
+        }
+
+        private void Collapse_Click(object sender, RoutedEventArgs e) => ToggleCollapsed();
+
+        private void ToggleCollapsed()
+        {
+            Config.Collapsed = !Config.Collapsed;
+            ApplyCollapsed();
+            _manager.RequestSave();
+        }
+
+        private void ApplyCollapsed()
+        {
+            _applyingCollapse = true;
+            if (Config.Collapsed)
+            {
+                MinHeight = CollapsedHeight;
+                Height = CollapsedHeight;
+                ResizeMode = ResizeMode.NoResize;
+                CollapseButton.Text = "▸";
+            }
+            else
+            {
+                ResizeMode = ResizeMode.CanResize;
+                MinHeight = 60;
+                Height = Math.Max(Config.Height, 60);
+                CollapseButton.Text = "▾";
+            }
+            _applyingCollapse = false;
+        }
+
+        private bool _applyingCollapse;
+
+        // --- Couleur de la zone (menu clic droit) ---
+
+        private static readonly (string Name, string Hex)[] ZoneColors =
+        {
+            ("Bleu", "#4FC3F7"), ("Orange", "#FFB74D"), ("Vert", "#81C784"), ("Violet", "#BA68C8"),
+            ("Rouge", "#E57373"), ("Turquoise", "#4DB6AC"), ("Rose", "#F06292"), ("Gris", "#9E9E9E")
+        };
+
+        private void BuildColorMenu()
+        {
+            ColorMenu.Items.Clear();
+            var none = new MenuItem { Header = "Couleur du style (par défaut)", IsCheckable = true, IsChecked = Config.AccentColor == null };
+            none.Click += (_, _) => _manager.SetFenceColor(Config, null);
+            ColorMenu.Items.Add(none);
+            ColorMenu.Items.Add(new Separator());
+            foreach (var (name, hex) in ZoneColors)
+            {
+                var item = new MenuItem
+                {
+                    Header = name,
+                    IsCheckable = true,
+                    IsChecked = string.Equals(Config.AccentColor, hex, StringComparison.OrdinalIgnoreCase),
+                    Icon = new Border { Width = 14, Height = 14, CornerRadius = new CornerRadius(3), Background = new SolidColorBrush(ParseColor(hex)) }
+                };
+                item.Click += (_, _) => _manager.SetFenceColor(Config, hex);
+                ColorMenu.Items.Add(item);
+            }
+        }
+
+        private double TargetOpacity(AppSettings settings)
+        {
+            if (_mouseInside && settings.HoverEnabled)
+            {
+                return settings.HoverOpacity;
+            }
+            // Minimaliste : fond invisible au repos (1/255 pour que la souris soit encore détectée).
+            return _style == FenceStyles.Minimal ? 1.0 / 255 : settings.Opacity;
+        }
 
         private void AnimateBackground()
         {
@@ -388,7 +586,15 @@ namespace Windows4Windows
             var data = new DataObject();
             data.SetData(DataFormats.FileDrop, new[] { item.Path });
             data.SetData(DragSourceFormat, Config.Id);
-            DragDrop.DoDragDrop((DependencyObject)sender, data, DragDropEffects.Copy | DragDropEffects.Link);
+            _manager.BeginExternalDrag(item.Path);
+            try
+            {
+                DragDrop.DoDragDrop((DependencyObject)sender, data, DragDropEffects.Copy | DragDropEffects.Link);
+            }
+            finally
+            {
+                _manager.EndExternalDrag(item.Path);
+            }
         }
 
         private void Content_DragOver(object sender, DragEventArgs e)
@@ -449,6 +655,7 @@ namespace Windows4Windows
             }
             catch (Exception ex)
             {
+                Log.Error($"Ouverture impossible : {path}", ex);
                 MessageBox.Show($"Impossible d'ouvrir « {path} ».\n\n{ex.Message}", "Windows4Windows",
                     MessageBoxButton.OK, MessageBoxImage.Warning);
             }
@@ -485,6 +692,7 @@ namespace Windows4Windows
 
             HwndSource.FromHwnd(hwnd)?.AddHook(WndProc);
             SendToBottom(hwnd);
+            ApplyBlur();
         }
 
         protected override void OnStateChanged(EventArgs e)

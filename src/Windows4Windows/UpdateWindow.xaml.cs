@@ -21,18 +21,18 @@ namespace Windows4Windows
             Headline.Text = $"La version {release.Tag} est disponible (vous avez {App.VersionLabel}).";
             NotesBox.Text = string.IsNullOrWhiteSpace(release.Notes) ? "(pas de note de version)" : release.Notes;
 
-            if (!UpdateService.IsInstalled || release.SetupUrl == null)
+            if (!CanAutoUpdate)
             {
                 UpdateButton.Content = "Ouvrir la page de téléchargement";
-                StatusText.Text = UpdateService.IsInstalled
-                    ? "Cette version n'a pas d'installateur : téléchargez-la depuis GitHub."
-                    : "Version portable : la mise à jour automatique fonctionne avec la version installée (setup).";
+                StatusText.Text = !UpdateService.IsInstalled
+                    ? "Version portable : la mise à jour automatique fonctionne avec la version installée (setup)."
+                    : "Cette version ne peut pas être vérifiée automatiquement : téléchargez-la depuis GitHub.";
             }
         }
 
         private async void Update_Click(object sender, RoutedEventArgs e)
         {
-            if (!UpdateService.IsInstalled || _release.SetupUrl == null)
+            if (!CanAutoUpdate)
             {
                 UpdateService.OpenInBrowser(_release.PageUrl);
                 Close();
@@ -57,6 +57,9 @@ namespace Windows4Windows
                 Progress.Visibility = Visibility.Collapsed;
             }
         }
+
+        private bool CanAutoUpdate =>
+            UpdateService.IsInstalled && _release.SetupUrl != null && _release.ChecksumsUrl != null;
 
         private void Skip_Click(object sender, RoutedEventArgs e)
         {

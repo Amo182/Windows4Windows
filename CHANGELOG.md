@@ -3,6 +3,49 @@
 Toutes les évolutions de Windows4Windows, version par version.
 Numérotation **Vx.y.z** : x = version majeure, y = nouvelles fonctionnalités, z = corrections.
 
+## [V0.6.0] - 2026-12-10
+
+### Nouveautés
+- Choix du style des zones dans la configuration :
+  - **Classique** : le style d'origine ;
+  - **Acrylique** : verre dépoli, le fond d'écran est flouté derrière la zone ;
+  - **Minimaliste** : aucun fond au repos, seul le titre souligné reste visible, le fond apparaît au survol ;
+  - **Cartes** : fond sombre, bandeau et pastille de couleur propres à chaque zone.
+- Couleur par zone : clic droit sur la barre de titre > « Couleur de la zone ».
+- Zone repliable : flèche à gauche du titre (ou clic droit > « Replier la zone »). La zone se réduit à sa barre
+  de titre et retrouve sa taille en la dépliant. L'état est mémorisé.
+- Nombre d'icônes affiché dans la barre de titre (désactivable). Pendant une recherche, il indique « trouvées/total ».
+
+### Limites connues
+- Style Acrylique : le flou utilise une fonction Windows non documentée. Selon la version de Windows,
+  les coins du flou peuvent rester carrés ou le déplacement être moins fluide.
+
+## [V0.5.0] - 2026-12-10
+
+Corrections issues de l'audit de code et de sécurité.
+
+### Sécurité
+- Mise à jour automatique : chaque release publie un fichier `SHA256SUMS.txt`, et l'installateur téléchargé
+  n'est lancé que si son empreinte correspond. Les téléchargements ne sont acceptés que depuis GitHub en HTTPS,
+  dans un dossier temporaire au nom aléatoire.
+- Les attributs de fichiers ne sont modifiés que pour des éléments du Bureau.
+- Workflows GitHub : permissions en lecture seule pour la compilation, nom du tag passé par variable
+  d'environnement, mises à jour des actions suivies par Dependabot.
+
+### Fiabilité
+- La configuration précédente est gardée en `config.json.bak` et sert de secours si le fichier principal
+  devient illisible.
+- Nouveau menu « Réparer les icônes invisibles… » : retrouve les éléments du bureau restés cachés sans être
+  dans une zone et propose de les rendre visibles.
+- Les éléments cachés par l'app mais rangés dans aucune zone sont rendus visibles au lancement.
+- Glisser une icône d'une zone vers l'Explorateur crée maintenant une copie visible.
+- Journal d'erreurs dans `%LOCALAPPDATA%\Windows4Windows\logs`, accessible depuis le menu.
+- Après une erreur inattendue, l'app prévient, enregistre et redémarre au lieu de continuer sans rien enregistrer.
+
+### Note
+- La V0.4.2 ne publiait pas d'empreinte : la mise à jour vers la V0.5.0 depuis la V0.4.2 se fait encore
+  sans vérification. Les suivantes seront vérifiées.
+
 ## [V0.4.2] - 2026-12-10
 
 ### Changements
