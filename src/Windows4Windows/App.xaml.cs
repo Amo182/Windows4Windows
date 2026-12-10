@@ -56,6 +56,7 @@ namespace Windows4Windows
             };
             _hideIconsItem.Click += (_, _) => _manager.SetHideDesktopIcons(_hideIconsItem.Checked);
             menu.Items.Add(_hideIconsItem);
+            menu.Items.Add("Remettre toutes les icônes sur le bureau…", null, (_, _) => RestoreEverything());
             menu.Items.Add(new Forms.ToolStripSeparator());
             menu.Items.Add("Quitter", null, (_, _) => Quit());
 
@@ -71,6 +72,24 @@ namespace Windows4Windows
             SessionEnding += (_, _) => StopManager();
             AppDomain.CurrentDomain.ProcessExit += (_, _) => StopManager();
             DispatcherUnhandledException += (_, _) => StopManager();
+        }
+
+        private void RestoreEverything()
+        {
+            if (_manager == null)
+            {
+                return;
+            }
+            var answer = MessageBox.Show(
+                "Tous les fichiers rangés dans les zones vont retourner sur le bureau Windows.\n" +
+                "Les zones restent, mais vides.\n\nÀ faire par exemple avant de désinstaller l'app. Continuer ?",
+                "Windows4Windows", MessageBoxButton.YesNo, MessageBoxImage.Question);
+            if (answer == MessageBoxResult.Yes)
+            {
+                var count = _manager.RestoreEverything();
+                MessageBox.Show($"{count} élément(s) remis sur le bureau.", "Windows4Windows",
+                    MessageBoxButton.OK, MessageBoxImage.Information);
+            }
         }
 
         private void StopManager()

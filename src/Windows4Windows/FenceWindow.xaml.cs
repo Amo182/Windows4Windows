@@ -152,7 +152,7 @@ namespace Windows4Windows
         {
             var message = _items.Count == 0
                 ? $"Supprimer la zone « {Config.Title} » ?"
-                : $"Supprimer la zone « {Config.Title} » ?\n\nLes fichiers ne sont pas supprimés : ils restent sur le bureau.";
+                : $"Supprimer la zone « {Config.Title} » ?\n\nLes fichiers ne sont pas supprimés : ils retournent sur le bureau.";
             if (MessageBox.Show(message, "Windows4Windows", MessageBoxButton.YesNo, MessageBoxImage.Question)
                 == MessageBoxResult.Yes)
             {

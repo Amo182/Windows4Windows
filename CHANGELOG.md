@@ -3,6 +3,24 @@
 Toutes les évolutions de Windows4Windows, version par version.
 Numérotation **Vx.y.z** : x = version majeure, y = nouvelles fonctionnalités, z = corrections.
 
+## [V0.2.3] - 2026-12-10
+
+### Changements
+- Une icône du bureau glissée dans une zone est maintenant **déplacée** dans un dossier de rangement
+  (%LOCALAPPDATA%\Windows4Windows\Zones). Elle n'apparaît donc plus du tout sur le bureau,
+  même quand l'Explorateur affiche les fichiers cachés.
+- Elle retourne à sa place d'origine sur le bureau si on la retire de la zone ou si on supprime la zone.
+  Elle reste rangée quand on quitte l'app.
+- Nouveau menu « Remettre toutes les icônes sur le bureau… » dans l'icône près de l'horloge
+  (à utiliser avant de désinstaller l'app).
+- Les fichiers cachés par la V0.2.2 sont automatiquement rendus visibles au lancement.
+
+### Limites connues
+- Les icônes du bureau public (communes à tous les utilisateurs) ne peuvent pas être déplacées
+  sans droits administrateur : elles restent aussi sur le bureau.
+- Un fichier rangé n'est plus dans le dossier Bureau : s'il était sauvegardé par OneDrive via le Bureau,
+  il ne l'est plus tant qu'il est rangé.
+
 ## [V0.2.2] - 2026-12-10
 
 ### Nouveautés

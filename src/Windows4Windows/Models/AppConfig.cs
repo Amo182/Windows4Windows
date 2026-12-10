@@ -12,9 +12,12 @@ namespace Windows4Windows.Models
         public bool HideDesktopIcons { get; set; }
 
         /// <summary>
-        /// Fichiers du bureau que l'app a marqués « cachés » parce qu'ils sont rangés dans une zone.
-        /// Seuls ceux-là sont rendus visibles à nouveau (on ne touche pas aux fichiers déjà cachés par l'utilisateur).
+        /// Fichiers déplacés du bureau vers le dossier de rangement : chemin rangé → chemin d'origine sur le bureau.
+        /// Sert à remettre chaque fichier à sa place quand il sort d'une zone.
         /// </summary>
+        public Dictionary<string, string> OriginalLocations { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+
+        /// <summary>Ancien mécanisme (V0.2.2, attribut « Caché ») : fichiers à rendre visibles au démarrage.</summary>
         public List<string> HiddenByApp { get; set; } = new();
     }
 
