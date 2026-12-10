@@ -3,6 +3,32 @@
 Toutes les évolutions de Windows4Windows, version par version.
 Numérotation **Vx.y.z** : x = version majeure, y = nouvelles fonctionnalités, z = corrections.
 
+## [V0.5.0] - 2026-12-10
+
+Corrections issues de l'audit de code et de sécurité.
+
+### Sécurité
+- Mise à jour automatique : chaque release publie un fichier `SHA256SUMS.txt`, et l'installateur téléchargé
+  n'est lancé que si son empreinte correspond. Les téléchargements ne sont acceptés que depuis GitHub en HTTPS,
+  dans un dossier temporaire au nom aléatoire.
+- Les attributs de fichiers ne sont modifiés que pour des éléments du Bureau.
+- Workflows GitHub : permissions en lecture seule pour la compilation, nom du tag passé par variable
+  d'environnement, mises à jour des actions suivies par Dependabot.
+
+### Fiabilité
+- La configuration précédente est gardée en `config.json.bak` et sert de secours si le fichier principal
+  devient illisible.
+- Nouveau menu « Réparer les icônes invisibles… » : retrouve les éléments du bureau restés cachés sans être
+  dans une zone et propose de les rendre visibles.
+- Les éléments cachés par l'app mais rangés dans aucune zone sont rendus visibles au lancement.
+- Glisser une icône d'une zone vers l'Explorateur crée maintenant une copie visible.
+- Journal d'erreurs dans `%LOCALAPPDATA%\Windows4Windows\logs`, accessible depuis le menu.
+- Après une erreur inattendue, l'app prévient, enregistre et redémarre au lieu de continuer sans rien enregistrer.
+
+### Note
+- La V0.4.2 ne publiait pas d'empreinte : la mise à jour vers la V0.5.0 depuis la V0.4.2 se fait encore
+  sans vérification. Les suivantes seront vérifiées.
+
 ## [V0.4.2] - 2026-12-10
 
 ### Changements

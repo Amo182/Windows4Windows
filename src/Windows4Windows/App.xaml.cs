@@ -52,6 +52,7 @@ namespace Windows4Windows
                 return;
             }
 
+            Log.Info("Démarrage");
             _manager = new FenceManager();
             _manager.Start();
 
@@ -70,6 +71,8 @@ namespace Windows4Windows
             _hideIconsItem.Click += (_, _) => _manager.SetHideDesktopIcons(_hideIconsItem.Checked);
             menu.Items.Add(_hideIconsItem);
             menu.Items.Add("Remettre toutes les icônes sur le bureau…", null, (_, _) => RestoreEverything());
+            menu.Items.Add("Réparer les icônes invisibles…", null, (_, _) => RepairInvisible());
+            menu.Items.Add("Ouvrir le journal d'erreurs", null, (_, _) => OpenLogFolder());
             menu.Items.Add(new Forms.ToolStripSeparator());
             menu.Items.Add("Rechercher les mises à jour", null, async (_, _) => await CheckForUpdatesAsync(true));
             menu.Items.Add("Quitter", null, (_, _) => Quit());
@@ -85,7 +88,12 @@ namespace Windows4Windows
             // Si Windows ferme la session ou si l'app s'arrête brutalement, réafficher le bureau.
             SessionEnding += (_, _) => StopManager();
             AppDomain.CurrentDomain.ProcessExit += (_, _) => StopManager();
-            DispatcherUnhandledException += (_, _) => StopManager();
+            DispatcherUnhandledException += OnUnhandledException;
+            AppDomain.CurrentDomain.UnhandledException += (_, args) =>
+            {
+                Log.Error("Erreur fatale", args.ExceptionObject as Exception);
+                StopManager();
+            };
 
             // Vérification des mises à jour : 15 s après le lancement, puis toutes les 24 h.
             var updateTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(15) };
@@ -179,6 +187,81 @@ namespace Windows4Windows
                 MessageBox.Show($"{count} élément(s) remis sur le bureau.", "Windows4Windows",
                     MessageBoxButton.OK, MessageBoxImage.Information);
             }
+        }
+
+        /// <summary>
+        /// Erreur inattendue dans l'interface : on la note, on prévient, on enregistre tout proprement
+        /// et on relance l'app plutôt que de continuer dans un état incertain.
+        /// </summary>
+        private void OnUnhandledException(object sender, DispatcherUnhandledExceptionEventArgs e)
+        {
+            e.Handled = true;
+            Log.Error("Erreur inattendue", e.Exception);
+            if (_stopped)
+            {
+                return;
+            }
+            MessageBox.Show("Une erreur inattendue s'est produite. Windows4Windows va redémarrer.\n\n" +
+                            "Le détail est dans le journal d'erreurs (menu près de l'horloge).",
+                "Windows4Windows", MessageBoxButton.OK, MessageBoxImage.Warning);
+            Restart();
+        }
+
+        private void Restart()
+        {
+            StopManager();
+            _trayIcon?.Dispose();
+            _singleInstance?.ReleaseMutex();
+            _singleInstance?.Dispose();
+            _singleInstance = null;
+            try
+            {
+                if (Environment.ProcessPath != null)
+                {
+                    System.Diagnostics.Process.Start(Environment.ProcessPath);
+                }
+            }
+            catch (Exception ex)
+            {
+                Log.Error("Redémarrage impossible", ex);
+            }
+            Shutdown();
+        }
+
+        private void RepairInvisible()
+        {
+            if (_manager == null)
+            {
+                return;
+            }
+            var items = _manager.FindInvisibleDesktopItems();
+            if (items.Count == 0)
+            {
+                MessageBox.Show("Aucune icône invisible trouvée sur le bureau.", "Windows4Windows",
+                    MessageBoxButton.OK, MessageBoxImage.Information);
+                return;
+            }
+            var names = string.Join("\n", items.Take(15).Select(p => "• " + System.IO.Path.GetFileName(p)));
+            if (items.Count > 15)
+            {
+                names += $"\n… et {items.Count - 15} autre(s)";
+            }
+            var answer = MessageBox.Show(
+                $"{items.Count} élément(s) du bureau sont invisibles (Caché + Système) sans être rangés dans une zone :\n\n" +
+                names + "\n\nLes rendre visibles ?",
+                "Windows4Windows", MessageBoxButton.YesNo, MessageBoxImage.Question);
+            if (answer == MessageBoxResult.Yes)
+            {
+                var count = _manager.RepairInvisibleItems(items);
+                MessageBox.Show($"{count} élément(s) rendus visibles.", "Windows4Windows",
+                    MessageBoxButton.OK, MessageBoxImage.Information);
+            }
+        }
+
+        private static void OpenLogFolder()
+        {
+            System.IO.Directory.CreateDirectory(Log.FolderPath);
+            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(Log.FolderPath) { UseShellExecute = true });
         }
 
         private void StopManager()

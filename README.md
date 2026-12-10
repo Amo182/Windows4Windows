@@ -13,6 +13,16 @@ Ranger ses icônes de bureau dans des zones (dans l'esprit de Fences), gratuitem
 Version portable : `Windows4Windows-Vx.y.z.exe` se lance sans installation (sans mise à jour automatique).
 
 Pour quitter : clic droit sur l'icône près de l'horloge, puis **Quitter**.
+
+### Icônes devenues invisibles
+
+Les éléments rangés dans une zone restent à leur place sur le bureau, avec les attributs Caché + Système.
+Si une icône reste invisible (configuration perdue, version portable supprimée…) :
+
+1. Menu de l'icône près de l'horloge > **Réparer les icônes invisibles…** ;
+2. ou, sans l'app, dans une invite de commandes : `attrib -h -s "%USERPROFILE%\Desktop\nom de l'élément"`.
+
+Le journal d'erreurs se trouve dans `%LOCALAPPDATA%\Windows4Windows\logs` (menu > **Ouvrir le journal d'erreurs**).
 Pour désinstaller : Paramètres Windows > Applications. Les fichiers rangés dans les zones retournent sur le bureau.
 
 ## Feuille de route

@@ -388,7 +388,15 @@ namespace Windows4Windows
             var data = new DataObject();
             data.SetData(DataFormats.FileDrop, new[] { item.Path });
             data.SetData(DragSourceFormat, Config.Id);
-            DragDrop.DoDragDrop((DependencyObject)sender, data, DragDropEffects.Copy | DragDropEffects.Link);
+            _manager.BeginExternalDrag(item.Path);
+            try
+            {
+                DragDrop.DoDragDrop((DependencyObject)sender, data, DragDropEffects.Copy | DragDropEffects.Link);
+            }
+            finally
+            {
+                _manager.EndExternalDrag(item.Path);
+            }
         }
 
         private void Content_DragOver(object sender, DragEventArgs e)
@@ -449,6 +457,7 @@ namespace Windows4Windows
             }
             catch (Exception ex)
             {
+                Log.Error($"Ouverture impossible : {path}", ex);
                 MessageBox.Show($"Impossible d'ouvrir « {path} ».\n\n{ex.Message}", "Windows4Windows",
                     MessageBoxButton.OK, MessageBoxImage.Warning);
             }
