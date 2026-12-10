@@ -23,9 +23,22 @@ namespace Windows4Windows
             }
         }
 
+        private static System.Threading.Mutex? _singleInstance;
+
         protected override void OnStartup(StartupEventArgs e)
         {
             base.OnStartup(e);
+
+            // Une seule instance à la fois, sinon les zones seraient dupliquées.
+            _singleInstance = new System.Threading.Mutex(true, @"Local\Windows4Windows.SingleInstance", out var isFirst);
+            if (!isFirst)
+            {
+                MessageBox.Show("Windows4Windows est déjà lancé.\n\nSon icône se trouve près de l'horloge.",
+                    "Windows4Windows", MessageBoxButton.OK, MessageBoxImage.Information);
+                _stopped = true;
+                Shutdown();
+                return;
+            }
 
             _manager = new FenceManager();
             _manager.Start();

@@ -55,6 +55,10 @@ namespace Windows4Windows.Services
                 CollectUnassignedItems();
                 DesktopIcons.SetWindowsIconsVisible(false);
             }
+            else
+            {
+                RemoveCatchAll();
+            }
 
             WatchDesktop();
             RequestSave();
@@ -172,8 +176,21 @@ namespace Windows4Windows.Services
             {
                 CollectUnassignedItems();
             }
+            else
+            {
+                // La zone « Bureau » ne sert qu'au mode masqué : les icônes retournent sur le bureau Windows.
+                RemoveCatchAll();
+            }
             DesktopIcons.SetWindowsIconsVisible(!hide);
             RequestSave();
+        }
+
+        private void RemoveCatchAll()
+        {
+            foreach (var catchAll in _config.Fences.Where(f => f.IsCatchAll).ToList())
+            {
+                DeleteFence(catchAll);
+            }
         }
 
         private FenceConfig EnsureCatchAll()

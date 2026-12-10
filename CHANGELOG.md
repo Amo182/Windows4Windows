@@ -3,6 +3,13 @@
 Toutes les évolutions de Windows4Windows, version par version.
 Numérotation **Vx.y.z** : x = version majeure, y = nouvelles fonctionnalités, z = corrections.
 
+## [V0.2.1] - 2026-12-10
+
+### Corrections
+- L'app ne peut plus être lancée deux fois : la seconde fois, un message indique qu'elle tourne déjà.
+- La zone « Bureau » disparaît quand on réaffiche les icônes Windows du bureau.
+  Elle revient, avec les icônes non rangées, si on les masque à nouveau.
+
 ## [V0.2.0] - 2026-12-10
 
 ### Nouveautés
