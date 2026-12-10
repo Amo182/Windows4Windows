@@ -3,6 +3,26 @@
 Toutes les évolutions de Windows4Windows, version par version.
 Numérotation **Vx.y.z** : x = version majeure, y = nouvelles fonctionnalités, z = corrections.
 
+## [V0.4.2] - 2026-12-10
+
+### Changements
+- Les fichiers et dossiers rangés dans une zone **ne sont plus déplacés** : ils restent à leur chemin
+  sur le bureau, et les logiciels qui les utilisent les retrouvent. Ils deviennent « protégés »
+  (attributs Caché + Système), donc invisibles sur le bureau, même quand l'Explorateur affiche les fichiers cachés.
+- Au lancement, les éléments que les versions précédentes avaient déplacés dans AppData sont remis
+  à leur place d'origine automatiquement.
+- Ils redeviennent visibles si on les retire de la zone, si on supprime la zone, avec « Remettre toutes
+  les icônes sur le bureau » ou à la désinstallation.
+
+### Corrections
+- Le champ de recherche est maintenant sous la barre de titre : une zone d'une seule colonne
+  reste déplaçable par sa barre.
+- Barre de défilement plus fine et grille ajustée : les noms ne sont plus coupés par la barre de défilement.
+
+### Limites connues
+- Si l'option Windows « Masquer les fichiers protégés du système » est décochée, les éléments rangés
+  restent visibles en semi-transparence sur le bureau.
+
 ## [V0.4.1] - 2026-12-10
 
 ### Nouveautés

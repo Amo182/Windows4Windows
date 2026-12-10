@@ -585,7 +585,8 @@ namespace Windows4Windows
             }
             if (vertical)
             {
-                var height = Snapping.SnapHeight((rect.Bottom - rect.Top) / dpi.DpiScaleY);
+                var searchHeight = SearchPanel.IsVisible ? SearchPanel.ActualHeight + SearchPanel.Margin.Top + SearchPanel.Margin.Bottom : 0;
+                var height = Snapping.SnapHeight((rect.Bottom - rect.Top) / dpi.DpiScaleY, searchHeight);
                 height = Math.Max(height, MinHeight);
                 var px = (int)Math.Round(height * dpi.DpiScaleY);
                 if (edge == NativeMethods.WMSZ_TOP || edge == NativeMethods.WMSZ_TOPLEFT || edge == NativeMethods.WMSZ_TOPRIGHT)

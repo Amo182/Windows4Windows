@@ -19,6 +19,13 @@ namespace Windows4Windows.Models
         /// </summary>
         public Dictionary<string, string> OriginalLocations { get; set; } = new(StringComparer.OrdinalIgnoreCase);
 
+        /// <summary>
+        /// Fichiers du bureau rangés dans une zone et rendus invisibles par l'app avec les attributs
+        /// « Caché » + « Système » (fichier protégé). Leur chemin ne change pas.
+        /// Seuls ceux-là sont rendus visibles à nouveau : on ne touche pas aux fichiers déjà cachés par l'utilisateur.
+        /// </summary>
+        public List<string> ProtectedByApp { get; set; } = new();
+
         /// <summary>Ancien mécanisme (V0.2.2, attribut « Caché ») : fichiers à rendre visibles au démarrage.</summary>
         public List<string> HiddenByApp { get; set; } = new();
     }

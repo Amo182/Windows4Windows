@@ -12,9 +12,11 @@ namespace Windows4Windows.Services
     /// Chef d'orchestre : charge la configuration, ouvre une fenêtre par zone, range les icônes,
     /// surveille le bureau et enregistre les changements.
     ///
-    /// Un fichier du bureau glissé dans une zone est déplacé dans le dossier de rangement
-    /// (voir <see cref="ItemStorage"/>) : il n'apparaît plus sur le bureau Windows.
-    /// Il est remis à sa place sur le bureau quand on le retire de la zone ou qu'on supprime la zone.
+    /// Un fichier du bureau glissé dans une zone reste à sa place mais devient « protégé »
+    /// (attributs Caché + Système) : il n'apparaît plus sur le bureau Windows, et les logiciels
+    /// qui l'utilisent le trouvent toujours au même chemin. Il redevient visible quand on le retire
+    /// de la zone ou qu'on supprime la zone.
+    /// (Les V0.2.3 à V0.4.1 déplaçaient les fichiers dans <see cref="ItemStorage"/> : ils sont remis en place au lancement.)
     /// </summary>
     public class FenceManager
     {
@@ -75,6 +77,7 @@ namespace Windows4Windows.Services
         public void Start()
         {
             UndoHiddenAttributes();
+            MigrateStoredItems();
 
             // Oublier les éléments qui n'existent plus (supprimés pendant que l'app était fermée).
             foreach (var fence in _config.Fences)
@@ -149,6 +152,71 @@ namespace Windows4Windows.Services
             _config.HiddenByApp.Clear();
         }
 
+        /// <summary>
+        /// Les V0.2.3 à V0.4.1 déplaçaient les fichiers dans AppData : on les remet à leur chemin d'origine
+        /// et on les rend protégés à la place.
+        /// </summary>
+        private void MigrateStoredItems()
+        {
+            foreach (var fence in _config.Fences)
+            {
+                for (var i = 0; i < fence.Items.Count; i++)
+                {
+                    var path = fence.Items[i];
+                    if (ItemStorage.IsStored(path))
+                    {
+                        var restored = RestoreToDesktop(path);
+                        if (restored != null)
+                        {
+                            fence.Items[i] = restored;
+                            path = restored;
+                        }
+                    }
+                    if (!fence.IsCatchAll)
+                    {
+                        Protect(path);
+                    }
+                }
+                ItemStorage.DeleteFolderIfEmpty(ItemStorage.FolderFor(fence.Id));
+            }
+            ItemStorage.DeleteFolderIfEmpty(ItemStorage.Root);
+        }
+
+        /// <summary>Rend invisible sur le bureau un fichier rangé dans une zone (sans le déplacer).</summary>
+        private void Protect(string path)
+        {
+            if (!DesktopIcons.IsOnDesktop(path) || !DesktopIcons.Exists(path) ||
+                _config.ProtectedByApp.Contains(path, StringComparer.OrdinalIgnoreCase))
+            {
+                return;
+            }
+            // Fichier déjà caché par l'utilisateur : on n'y touche pas.
+            if (DesktopIcons.IsHidden(path))
+            {
+                return;
+            }
+            if (DesktopIcons.SetProtected(path, true))
+            {
+                _config.ProtectedByApp.Add(path);
+            }
+        }
+
+        /// <summary>Rend de nouveau visible sur le bureau un fichier que l'app avait protégé.</summary>
+        private bool Unprotect(string path)
+        {
+            var index = _config.ProtectedByApp.FindIndex(p => string.Equals(p, path, StringComparison.OrdinalIgnoreCase));
+            if (index < 0)
+            {
+                return false;
+            }
+            if (!DesktopIcons.Exists(path) || DesktopIcons.SetProtected(path, false))
+            {
+                _config.ProtectedByApp.RemoveAt(index);
+                return true;
+            }
+            return false;
+        }
+
         // --- Zones ---
 
         public void CreateFence()
@@ -176,7 +244,7 @@ namespace Windows4Windows.Services
             _config.Fences.Remove(fence);
             foreach (var path in fence.Items)
             {
-                RestoreToDesktop(path);
+                Unprotect(RestoreToDesktop(path) ?? path);
             }
             ItemStorage.DeleteFolderIfEmpty(ItemStorage.FolderFor(fence.Id));
 
@@ -215,6 +283,13 @@ namespace Windows4Windows.Services
             {
                 foreach (var path in fence.Items.ToList())
                 {
+                    if (Unprotect(path))
+                    {
+                        fence.Items.Remove(path);
+                        WindowFor(fence)?.RemoveItem(path);
+                        count++;
+                        continue;
+                    }
                     if (!ItemStorage.IsStored(path))
                     {
                         continue;
@@ -278,6 +353,7 @@ namespace Windows4Windows.Services
             WindowFor(fence)?.RemoveItem(path);
             ItemStorage.DeleteFolderIfEmpty(ItemStorage.FolderFor(fence.Id));
             var onDesktop = RestoreToDesktop(path) ?? path;
+            Unprotect(onDesktop);
 
             // Bureau Windows masqué : l'icône retirée va dans la zone « Bureau ».
             if (_config.HideDesktopIcons && !fence.IsCatchAll && DesktopIcons.IsOnDesktop(onDesktop))
@@ -299,49 +375,25 @@ namespace Windows4Windows.Services
         }
 
         /// <summary>
-        /// Met physiquement le fichier au bon endroit pour la zone cible et renvoie son nouveau chemin :
-        /// dans le dossier de la zone pour une zone normale, sur le bureau pour la zone « Bureau ».
-        /// Les fichiers venant d'ailleurs que le bureau ne sont jamais déplacés (simple raccourci).
+        /// Prépare un élément pour la zone cible et renvoie son chemin (qui ne change plus) :
+        /// protégé (invisible sur le bureau) pour une zone normale, visible pour la zone « Bureau ».
+        /// Les fichiers venant d'ailleurs que le bureau ne sont pas modifiés (simple raccourci).
         /// </summary>
         private string PlaceFor(string path, FenceConfig target)
         {
+            if (ItemStorage.IsStored(path))
+            {
+                path = RestoreToDesktop(path) ?? path;
+            }
             if (target.IsCatchAll)
             {
-                return ItemStorage.IsStored(path) ? RestoreToDesktop(path) ?? path : path;
-            }
-
-            var folder = ItemStorage.FolderFor(target.Id);
-            if (ItemStorage.IsIn(path, folder))
-            {
-                return path;
-            }
-
-            var fromDesktop = DesktopIcons.IsOnDesktop(path);
-            var fromStorage = ItemStorage.IsStored(path);
-            if (!fromDesktop && !fromStorage)
-            {
-                return path;
-            }
-
-            var destination = ItemStorage.FreePath(folder, Path.GetFileName(path), Directory.Exists(path));
-            if (!ItemStorage.TryMove(path, destination))
-            {
-                // Impossible (ex. : bureau public sans droits administrateur) : l'icône reste aussi sur le bureau.
-                return path;
-            }
-
-            string original;
-            if (fromStorage && _config.OriginalLocations.TryGetValue(path, out var previous))
-            {
-                original = previous;
-                _config.OriginalLocations.Remove(path);
+                Unprotect(path);
             }
             else
             {
-                original = path;
+                Protect(path);
             }
-            _config.OriginalLocations[destination] = original;
-            return destination;
+            return path;
         }
 
         /// <summary>Remet un fichier rangé sur le bureau. Renvoie son chemin sur le bureau, ou null s'il n'était pas rangé / en cas d'échec.</summary>
@@ -470,6 +522,7 @@ namespace Windows4Windows.Services
 
         private void OnDeleted(string path)
         {
+            _config.ProtectedByApp.RemoveAll(p => string.Equals(p, path, StringComparison.OrdinalIgnoreCase));
             RemoveItemEverywhere(path);
             RequestSave();
         }
@@ -481,6 +534,11 @@ namespace Windows4Windows.Services
             {
                 OnCreated(newPath);
                 return;
+            }
+            var protectedIndex = _config.ProtectedByApp.FindIndex(p => string.Equals(p, oldPath, StringComparison.OrdinalIgnoreCase));
+            if (protectedIndex >= 0)
+            {
+                _config.ProtectedByApp[protectedIndex] = newPath;
             }
             var index = fence.Items.FindIndex(p => string.Equals(p, oldPath, StringComparison.OrdinalIgnoreCase));
             fence.Items[index] = newPath;
