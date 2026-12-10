@@ -3,6 +3,25 @@
 Toutes les évolutions de Windows4Windows, version par version.
 Numérotation **Vx.y.z** : x = version majeure, y = nouvelles fonctionnalités, z = corrections.
 
+## [V0.2.0] - 2026-12-10
+
+### Nouveautés
+- Plusieurs zones : « Nouvelle zone » depuis l'icône près de l'horloge ou le clic droit sur la barre de titre.
+- Clic droit sur la barre de titre : renommer ou supprimer la zone (les fichiers ne sont jamais supprimés).
+- Les icônes du bureau se rangent dans les zones par glisser-déposer, depuis le bureau ou d'une zone à l'autre.
+- Double-clic sur une icône pour l'ouvrir. Clic droit : ouvrir, ouvrir l'emplacement, retirer de la zone.
+- Option « Masquer les icônes Windows du bureau » : les icônes ne sont plus visibles que dans les zones.
+  Celles qui ne sont rangées nulle part, et les nouveaux fichiers du bureau, vont dans une zone « Bureau ».
+- Les icônes Windows sont toujours réaffichées quand on quitte l'app.
+- Zones, positions, tailles et contenu sont mémorisés et restaurés au redémarrage
+  (fichier %APPDATA%\Windows4Windows\config.json).
+- Un fichier renommé ou supprimé sur le bureau est mis à jour dans sa zone.
+- Alt+F4 ne ferme plus une zone par accident.
+
+### Limites connues
+- Sans l'option de masquage, une icône rangée reste aussi visible sur le bureau Windows.
+- Pas encore de réorganisation des icônes à l'intérieur d'une zone (ordre d'ajout).
+
 ## [V0.1.1] - 2026-12-10
 
 ### Corrections

@@ -1,0 +1,297 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Windows;
+using System.Windows.Threading;
+using Windows4Windows.Models;
+
+namespace Windows4Windows.Services
+{
+    /// <summary>
+    /// Chef d'orchestre : charge la configuration, ouvre une fenêtre par zone, range les icônes,
+    /// surveille le bureau et enregistre les changements.
+    /// </summary>
+    public class FenceManager
+    {
+        private readonly AppConfig _config;
+        private readonly List<FenceWindow> _windows = new();
+        private readonly DispatcherTimer _saveTimer;
+        private readonly List<FileSystemWatcher> _watchers = new();
+
+        public FenceManager()
+        {
+            _config = ConfigStore.Load();
+            _saveTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(600) };
+            _saveTimer.Tick += (_, _) =>
+            {
+                _saveTimer.Stop();
+                SaveNow();
+            };
+        }
+
+        public bool HideDesktopIcons => _config.HideDesktopIcons;
+
+        public void Start()
+        {
+            // Oublier les éléments qui n'existent plus (supprimés pendant que l'app était fermée).
+            foreach (var fence in _config.Fences)
+            {
+                fence.Items.RemoveAll(p => !DesktopIcons.Exists(p));
+            }
+
+            if (_config.Fences.Count == 0)
+            {
+                _config.Fences.Add(new FenceConfig { Title = "Ma zone" });
+            }
+
+            foreach (var fence in _config.Fences)
+            {
+                OpenWindow(fence);
+            }
+
+            if (_config.HideDesktopIcons)
+            {
+                CollectUnassignedItems();
+                DesktopIcons.SetWindowsIconsVisible(false);
+            }
+
+            WatchDesktop();
+            RequestSave();
+        }
+
+        public void Stop()
+        {
+            foreach (var watcher in _watchers)
+            {
+                watcher.Dispose();
+            }
+            SaveNow();
+            foreach (var window in _windows)
+            {
+                window.AllowClose = true;
+            }
+            // Ne jamais laisser le bureau sans icônes quand l'app est fermée.
+            if (_config.HideDesktopIcons)
+            {
+                DesktopIcons.SetWindowsIconsVisible(true);
+            }
+        }
+
+        // --- Zones ---
+
+        public void CreateFence()
+        {
+            var offset = 30 * (_config.Fences.Count % 10);
+            var fence = new FenceConfig
+            {
+                Title = $"Zone {_config.Fences.Count + 1}",
+                Left = 80 + offset,
+                Top = 80 + offset
+            };
+            _config.Fences.Add(fence);
+            OpenWindow(fence);
+            RequestSave();
+        }
+
+        public bool CanDelete(FenceConfig fence) => !(fence.IsCatchAll && _config.HideDesktopIcons);
+
+        public void DeleteFence(FenceConfig fence)
+        {
+            if (!CanDelete(fence))
+            {
+                return;
+            }
+            _config.Fences.Remove(fence);
+            var window = _windows.FirstOrDefault(w => w.Config == fence);
+            if (window != null)
+            {
+                _windows.Remove(window);
+                window.AllowClose = true;
+                window.Close();
+            }
+            RequestSave();
+        }
+
+        private void OpenWindow(FenceConfig fence)
+        {
+            var window = new FenceWindow(fence, this);
+            _windows.Add(window);
+            window.Show();
+        }
+
+        // --- Icônes ---
+
+        /// <summary>Range un élément dans une zone (il quitte la zone où il était).</summary>
+        public void MoveItemTo(string path, FenceConfig target)
+        {
+            if (target.Items.Contains(path, StringComparer.OrdinalIgnoreCase))
+            {
+                return;
+            }
+            RemoveItemEverywhere(path);
+            target.Items.Add(path);
+            WindowFor(target)?.AddItem(path);
+            RequestSave();
+        }
+
+        public void RemoveItem(string path, FenceConfig fence)
+        {
+            fence.Items.RemoveAll(p => string.Equals(p, path, StringComparison.OrdinalIgnoreCase));
+            WindowFor(fence)?.RemoveItem(path);
+
+            // Bureau Windows masqué : l'icône retirée retourne dans la zone « Bureau ».
+            if (_config.HideDesktopIcons && DesktopIcons.IsOnDesktop(path) && !fence.IsCatchAll)
+            {
+                var catchAll = EnsureCatchAll();
+                catchAll.Items.Add(path);
+                WindowFor(catchAll)?.AddItem(path);
+            }
+            RequestSave();
+        }
+
+        private void RemoveItemEverywhere(string path)
+        {
+            foreach (var fence in _config.Fences)
+            {
+                if (fence.Items.RemoveAll(p => string.Equals(p, path, StringComparison.OrdinalIgnoreCase)) > 0)
+                {
+                    WindowFor(fence)?.RemoveItem(path);
+                }
+            }
+        }
+
+        private FenceWindow? WindowFor(FenceConfig fence) => _windows.FirstOrDefault(w => w.Config == fence);
+
+        // --- Masquer le bureau Windows ---
+
+        public void SetHideDesktopIcons(bool hide)
+        {
+            _config.HideDesktopIcons = hide;
+            if (hide)
+            {
+                CollectUnassignedItems();
+            }
+            DesktopIcons.SetWindowsIconsVisible(!hide);
+            RequestSave();
+        }
+
+        private FenceConfig EnsureCatchAll()
+        {
+            var catchAll = _config.Fences.FirstOrDefault(f => f.IsCatchAll);
+            if (catchAll == null)
+            {
+                catchAll = new FenceConfig { Title = "Bureau", IsCatchAll = true, Left = 420, Top = 80 };
+                _config.Fences.Add(catchAll);
+                OpenWindow(catchAll);
+            }
+            return catchAll;
+        }
+
+        /// <summary>Met dans la zone « Bureau » toutes les icônes du bureau qui ne sont dans aucune zone.</summary>
+        private void CollectUnassignedItems()
+        {
+            var assigned = new HashSet<string>(_config.Fences.SelectMany(f => f.Items), StringComparer.OrdinalIgnoreCase);
+            var unassigned = DesktopIcons.ListItems().Where(p => !assigned.Contains(p)).ToList();
+            if (unassigned.Count == 0)
+            {
+                return;
+            }
+            var catchAll = EnsureCatchAll();
+            foreach (var path in unassigned)
+            {
+                catchAll.Items.Add(path);
+                WindowFor(catchAll)?.AddItem(path);
+            }
+        }
+
+        // --- Surveillance du bureau (fichiers ajoutés, supprimés, renommés) ---
+
+        private void WatchDesktop()
+        {
+            foreach (var folder in DesktopIcons.DesktopFolders().Distinct(StringComparer.OrdinalIgnoreCase))
+            {
+                if (string.IsNullOrEmpty(folder) || !Directory.Exists(folder))
+                {
+                    continue;
+                }
+                try
+                {
+                    var watcher = new FileSystemWatcher(folder)
+                    {
+                        IncludeSubdirectories = false,
+                        NotifyFilter = NotifyFilters.FileName | NotifyFilters.DirectoryName
+                    };
+                    watcher.Created += (_, e) => OnUi(() => OnCreated(e.FullPath));
+                    watcher.Deleted += (_, e) => OnUi(() => OnDeleted(e.FullPath));
+                    watcher.Renamed += (_, e) => OnUi(() => OnRenamed(e.OldFullPath, e.FullPath));
+                    watcher.EnableRaisingEvents = true;
+                    _watchers.Add(watcher);
+                }
+                catch (Exception)
+                {
+                    // Dossier inaccessible : on continue sans surveillance pour celui-ci.
+                }
+            }
+        }
+
+        private static void OnUi(Action action) =>
+            Application.Current?.Dispatcher.BeginInvoke(action);
+
+        private void OnCreated(string path)
+        {
+            if (!_config.HideDesktopIcons || !DesktopIcons.IsVisibleEntry(path))
+            {
+                return;
+            }
+            if (_config.Fences.Any(f => f.Items.Contains(path, StringComparer.OrdinalIgnoreCase)))
+            {
+                return;
+            }
+            var catchAll = EnsureCatchAll();
+            catchAll.Items.Add(path);
+            WindowFor(catchAll)?.AddItem(path);
+            RequestSave();
+        }
+
+        private void OnDeleted(string path)
+        {
+            RemoveItemEverywhere(path);
+            RequestSave();
+        }
+
+        private void OnRenamed(string oldPath, string newPath)
+        {
+            var fence = _config.Fences.FirstOrDefault(f => f.Items.Contains(oldPath, StringComparer.OrdinalIgnoreCase));
+            if (fence == null)
+            {
+                OnCreated(newPath);
+                return;
+            }
+            var index = fence.Items.FindIndex(p => string.Equals(p, oldPath, StringComparison.OrdinalIgnoreCase));
+            fence.Items[index] = newPath;
+            WindowFor(fence)?.ReplaceItem(oldPath, newPath);
+            RequestSave();
+        }
+
+        // --- Enregistrement ---
+
+        public void RequestSave()
+        {
+            _saveTimer.Stop();
+            _saveTimer.Start();
+        }
+
+        private void SaveNow()
+        {
+            try
+            {
+                ConfigStore.Save(_config);
+            }
+            catch (Exception)
+            {
+                // Échec d'écriture (disque plein, droits) : on réessaiera au prochain changement.
+            }
+        }
+    }
+}

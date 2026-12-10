@@ -1,6 +1,8 @@
+using System;
 using System.Drawing;
 using System.Reflection;
 using System.Windows;
+using Windows4Windows.Services;
 using Forms = System.Windows.Forms;
 
 namespace Windows4Windows
@@ -8,7 +10,9 @@ namespace Windows4Windows
     public partial class App : System.Windows.Application
     {
         private Forms.NotifyIcon? _trayIcon;
-        private FenceWindow? _fence;
+        private FenceManager? _manager;
+        private Forms.ToolStripMenuItem? _hideIconsItem;
+        private bool _stopped;
 
         public static string VersionLabel
         {
@@ -23,11 +27,22 @@ namespace Windows4Windows
         {
             base.OnStartup(e);
 
-            _fence = new FenceWindow { Title = "Ma zone" };
-            _fence.Show();
+            _manager = new FenceManager();
+            _manager.Start();
 
             var menu = new Forms.ContextMenuStrip();
             menu.Items.Add($"Windows4Windows {VersionLabel}").Enabled = false;
+            menu.Items.Add(new Forms.ToolStripSeparator());
+            menu.Items.Add("Nouvelle zone", null, (_, _) => _manager.CreateFence());
+            _hideIconsItem = new Forms.ToolStripMenuItem("Masquer les icônes Windows du bureau")
+            {
+                CheckOnClick = true,
+                Checked = _manager.HideDesktopIcons,
+                ToolTipText = "Les icônes ne restent visibles que dans les zones. " +
+                              "Celles qui ne sont rangées nulle part vont dans la zone « Bureau »."
+            };
+            _hideIconsItem.Click += (_, _) => _manager.SetHideDesktopIcons(_hideIconsItem.Checked);
+            menu.Items.Add(_hideIconsItem);
             menu.Items.Add(new Forms.ToolStripSeparator());
             menu.Items.Add("Quitter", null, (_, _) => Quit());
 
@@ -38,10 +53,26 @@ namespace Windows4Windows
                 ContextMenuStrip = menu,
                 Visible = true
             };
+
+            // Si Windows ferme la session ou si l'app s'arrête brutalement, réafficher le bureau.
+            SessionEnding += (_, _) => StopManager();
+            AppDomain.CurrentDomain.ProcessExit += (_, _) => StopManager();
+            DispatcherUnhandledException += (_, _) => StopManager();
+        }
+
+        private void StopManager()
+        {
+            if (_stopped)
+            {
+                return;
+            }
+            _stopped = true;
+            _manager?.Stop();
         }
 
         private void Quit()
         {
+            StopManager();
             if (_trayIcon != null)
             {
                 _trayIcon.Visible = false;
