@@ -57,6 +57,15 @@ namespace Windows4Windows
             ItemsList.ItemsSource = _items;
             _view = System.Windows.Data.CollectionViewSource.GetDefaultView(_items);
             _view.Filter = MatchesSearch;
+            ApplySort();
+            _renameTimer.Tick += RenameTimer_Tick;
+            Deactivated += (_, _) =>
+            {
+                if (!_items.Any(i => i.IsRenaming))
+                {
+                    ClearSelection();
+                }
+            };
             UpdateEmptyHint();
             ApplySettings(manager.Settings);
             ApplyCollapsed();
@@ -97,7 +106,8 @@ namespace Windows4Windows
             var index = _items.ToList().FindIndex(i => string.Equals(i.Path, oldPath, StringComparison.OrdinalIgnoreCase));
             if (index >= 0)
             {
-                _items[index] = new DesktopItem(newPath);
+                var selected = _items[index].IsSelected;
+                _items[index] = new DesktopItem(newPath) { IsSelected = selected };
             }
         }
 
@@ -215,6 +225,10 @@ namespace Windows4Windows
         private void TitleMenu_Opened(object sender, RoutedEventArgs e)
         {
             BuildColorMenu();
+            foreach (var entry in SortMenu.Items.OfType<MenuItem>())
+            {
+                entry.IsChecked = (entry.Tag as string) == Config.SortBy;
+            }
             CollapseMenuItem.Header = Config.Collapsed ? "Déplier la zone" : "Replier la zone";
             DeleteMenuItem.IsEnabled = _manager.CanDelete(Config);
             DeleteMenuItem.ToolTip = DeleteMenuItem.IsEnabled
@@ -551,17 +565,34 @@ namespace Windows4Windows
         private void Item_PreviewMouseLeftButtonDown(object sender, MouseButtonEventArgs e)
         {
             var item = ItemFrom(sender);
-            if (item == null)
+            if (item == null || item.IsRenaming)
             {
+                // Clic dans la zone de saisie du nom : on laisse la zone de texte le gérer.
                 return;
             }
             if (e.ClickCount == 2)
             {
+                _renameTimer.Stop();
                 Open(item.Path);
                 _itemDragCandidate = null;
                 e.Handled = true;
                 return;
             }
+
+            // Comme sur le bureau : un clic sur une icône déjà sélectionnée lance le renommage
+            // (après le délai du double-clic, pour ne pas gêner l'ouverture).
+            var wasSelected = item.IsSelected && IsActive;
+            Select(item);
+            Activate();
+            Focus();
+            _renameTimer.Stop();
+            if (wasSelected)
+            {
+                _renameCandidate = item;
+                _renameTimer.Interval = TimeSpan.FromMilliseconds(NativeMethods.GetDoubleClickTime() + 50);
+                _renameTimer.Start();
+            }
+
             _itemDragStart = e.GetPosition(this);
             _itemDragCandidate = item;
         }
@@ -581,6 +612,7 @@ namespace Windows4Windows
 
             var item = _itemDragCandidate;
             _itemDragCandidate = null;
+            _renameTimer.Stop();
 
             // Copie ou lien seulement : glisser une icône vers l'Explorateur ne déplace jamais le vrai fichier.
             var data = new DataObject();
@@ -618,6 +650,211 @@ namespace Windows4Windows
                 _manager.MoveItemTo(path, Config);
             }
             e.Handled = true;
+        }
+
+        // --- Sélection et renommage des icônes ---
+
+        private readonly System.Windows.Threading.DispatcherTimer _renameTimer = new();
+        private DesktopItem? _renameCandidate;
+
+        private void Select(DesktopItem item)
+        {
+            foreach (var other in _items)
+            {
+                other.IsSelected = ReferenceEquals(other, item);
+            }
+        }
+
+        private void ClearSelection()
+        {
+            _renameTimer.Stop();
+            foreach (var item in _items)
+            {
+                item.IsSelected = false;
+            }
+        }
+
+        private void Content_PreviewMouseLeftButtonDown(object sender, MouseButtonEventArgs e)
+        {
+            // Clic dans le vide de la zone : on désélectionne.
+            if ((e.OriginalSource as FrameworkElement)?.DataContext is not DesktopItem)
+            {
+                ClearSelection();
+            }
+        }
+
+        private void RenameTimer_Tick(object? sender, EventArgs e)
+        {
+            _renameTimer.Stop();
+            var item = _renameCandidate;
+            _renameCandidate = null;
+            if (item != null && item.IsSelected && _items.Contains(item) &&
+                Mouse.LeftButton == MouseButtonState.Released)
+            {
+                BeginItemRename(item);
+            }
+        }
+
+        private void BeginItemRename(DesktopItem item)
+        {
+            _renameTimer.Stop();
+            Activate();
+            Select(item);
+            item.IsRenaming = true;
+        }
+
+        private void ItemRename_Click(object sender, RoutedEventArgs e)
+        {
+            var item = ItemFrom(sender);
+            if (item != null)
+            {
+                BeginItemRename(item);
+            }
+        }
+
+        private void NameEdit_IsVisibleChanged(object sender, DependencyPropertyChangedEventArgs e)
+        {
+            if (sender is not TextBox box || !box.IsVisible || box.DataContext is not DesktopItem item)
+            {
+                return;
+            }
+            box.Text = item.DisplayName;
+            // On sélectionne le nom sans l'extension, comme l'Explorateur.
+            var dot = item.IsFolder ? -1 : item.DisplayName.LastIndexOf('.');
+            Dispatcher.BeginInvoke(new Action(() =>
+            {
+                box.Focus();
+                Keyboard.Focus(box);
+                if (dot > 0)
+                {
+                    box.Select(0, dot);
+                }
+                else
+                {
+                    box.SelectAll();
+                }
+            }), System.Windows.Threading.DispatcherPriority.Input);
+        }
+
+        private void NameEdit_PreviewKeyDown(object sender, KeyEventArgs e)
+        {
+            if (sender is not TextBox box || box.DataContext is not DesktopItem item)
+            {
+                return;
+            }
+            if (e.Key == Key.Enter)
+            {
+                CommitItemRename(item, box.Text);
+                e.Handled = true;
+            }
+            else if (e.Key == Key.Escape)
+            {
+                item.IsRenaming = false;
+                Focus();
+                e.Handled = true;
+            }
+        }
+
+        private void NameEdit_LostKeyboardFocus(object sender, KeyboardFocusChangedEventArgs e)
+        {
+            if (sender is TextBox box && box.DataContext is DesktopItem item && item.IsRenaming)
+            {
+                CommitItemRename(item, box.Text);
+            }
+        }
+
+        private void CommitItemRename(DesktopItem item, string text)
+        {
+            if (!item.IsRenaming)
+            {
+                return;
+            }
+            item.IsRenaming = false;
+            if (IsActive)
+            {
+                Focus();
+            }
+            if (text.Trim().Length == 0 || text == item.DisplayName)
+            {
+                return;
+            }
+            var error = _manager.RenameItem(item.Path, item.DisplayName, text);
+            if (error != null)
+            {
+                MessageBox.Show(error, "Windows4Windows", MessageBoxButton.OK, MessageBoxImage.Warning);
+            }
+        }
+
+        protected override void OnKeyDown(KeyEventArgs e)
+        {
+            base.OnKeyDown(e);
+            if (e.Handled || e.OriginalSource is TextBox)
+            {
+                return;
+            }
+            var selected = _items.FirstOrDefault(i => i.IsSelected);
+            switch (e.Key)
+            {
+                case Key.F2 when selected != null:
+                    BeginItemRename(selected);
+                    e.Handled = true;
+                    break;
+                case Key.Enter when selected != null:
+                    Open(selected.Path);
+                    e.Handled = true;
+                    break;
+                case Key.Escape:
+                    ClearSelection();
+                    e.Handled = true;
+                    break;
+            }
+        }
+
+        // --- Tri des icônes ---
+
+        private void Sort_Click(object sender, RoutedEventArgs e)
+        {
+            if (sender is MenuItem { Tag: string sort })
+            {
+                Config.SortBy = sort;
+                ApplySort();
+                _manager.RequestSave();
+            }
+        }
+
+        private void ApplySort()
+        {
+            if (_view is System.Windows.Data.ListCollectionView list)
+            {
+                list.CustomSort = Config.SortBy == FenceSorts.Added ? null : new ItemComparer(Config.SortBy);
+            }
+        }
+
+        /// <summary>Dossiers d'abord, puis le critère choisi ; le nom départage (tri « naturel » de l'Explorateur).</summary>
+        private sealed class ItemComparer : System.Collections.IComparer
+        {
+            private readonly string _sortBy;
+
+            public ItemComparer(string sortBy) => _sortBy = sortBy;
+
+            public int Compare(object? x, object? y)
+            {
+                if (x is not DesktopItem a || y is not DesktopItem b)
+                {
+                    return 0;
+                }
+                if (a.IsFolder != b.IsFolder)
+                {
+                    return a.IsFolder ? -1 : 1;
+                }
+                var result = _sortBy switch
+                {
+                    FenceSorts.Type => string.Compare(a.Extension, b.Extension, StringComparison.OrdinalIgnoreCase),
+                    FenceSorts.Date => b.Modified.CompareTo(a.Modified),
+                    _ => 0
+                };
+                return result != 0 ? result : NativeMethods.StrCmpLogicalW(a.DisplayName, b.DisplayName);
+            }
         }
 
         private void ItemOpen_Click(object sender, RoutedEventArgs e)

@@ -147,5 +147,12 @@ namespace Windows4Windows
         [return: MarshalAs(UnmanagedType.Bool)]
         public static extern bool SetWindowPos(IntPtr hWnd, IntPtr hWndInsertAfter,
             int x, int y, int cx, int cy, uint uFlags);
-    }
+    
+        /// <summary>Comparaison « naturelle » de l'Explorateur : « Fichier 2 » avant « Fichier 10 ».</summary>
+        [DllImport("user32.dll")]
+        public static extern uint GetDoubleClickTime();
+
+        [DllImport("shlwapi.dll", CharSet = CharSet.Unicode)]
+        public static extern int StrCmpLogicalW(string psz1, string psz2);
+}
 }
