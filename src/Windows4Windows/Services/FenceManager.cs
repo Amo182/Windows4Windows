@@ -811,6 +811,19 @@ namespace Windows4Windows.Services
             if (changed)
             {
                 RequestSave();
+                // Une icône qui vient d'être déposée peut encore être « tenue » par l'Explorateur :
+                // on la replace une seconde fois un peu plus tard.
+                var relayout = dirty.ToList();
+                var timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(600) };
+                timer.Tick += (_, _) =>
+                {
+                    timer.Stop();
+                    foreach (var window in relayout.Where(_windows.Contains))
+                    {
+                        Layout(window, true);
+                    }
+                };
+                timer.Start();
             }
         }
 
