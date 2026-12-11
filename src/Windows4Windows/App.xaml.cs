@@ -14,7 +14,6 @@ namespace Windows4Windows
     {
         private Forms.NotifyIcon? _trayIcon;
         private FenceManager? _manager;
-        private Forms.ToolStripMenuItem? _hideIconsItem;
         private bool _stopped;
 
         public static string VersionLabel
@@ -32,7 +31,7 @@ namespace Windows4Windows
         {
             base.OnStartup(e);
 
-            // Mode utilisé par le désinstallateur : remettre les fichiers sur le bureau puis quitter.
+            // Mode utilisé par le désinstallateur : remettre le bureau dans son état d'origine puis quitter.
             if (e.Args.Contains("--restore-desktop", StringComparer.OrdinalIgnoreCase))
             {
                 FenceManager.RestoreForUninstall();
@@ -61,16 +60,6 @@ namespace Windows4Windows
             menu.Items.Add(new Forms.ToolStripSeparator());
             menu.Items.Add("Nouvelle zone", null, (_, _) => _manager.CreateFence());
             menu.Items.Add("Configuration…", null, (_, _) => _manager.OpenSettings());
-            _hideIconsItem = new Forms.ToolStripMenuItem("Masquer les icônes Windows du bureau")
-            {
-                CheckOnClick = true,
-                Checked = _manager.HideDesktopIcons,
-                ToolTipText = "Les icônes ne restent visibles que dans les zones. " +
-                              "Celles qui ne sont rangées nulle part vont dans la zone « Bureau »."
-            };
-            _hideIconsItem.Click += (_, _) => _manager.SetHideDesktopIcons(_hideIconsItem.Checked);
-            menu.Items.Add(_hideIconsItem);
-            menu.Items.Add("Remettre toutes les icônes sur le bureau…", null, (_, _) => RestoreEverything());
             menu.Items.Add("Réparer les icônes invisibles…", null, (_, _) => RepairInvisible());
             menu.Items.Add("Ouvrir le journal d'erreurs", null, (_, _) => OpenLogFolder());
             menu.Items.Add(new Forms.ToolStripSeparator());
@@ -169,24 +158,6 @@ namespace Windows4Windows
             _updateWindow = new UpdateWindow(release, _manager, Quit);
             _updateWindow.Closed += (_, _) => _updateWindow = null;
             _updateWindow.Show();
-        }
-
-        private void RestoreEverything()
-        {
-            if (_manager == null)
-            {
-                return;
-            }
-            var answer = MessageBox.Show(
-                "Tous les fichiers rangés dans les zones vont retourner sur le bureau Windows.\n" +
-                "Les zones restent, mais vides.\n\nÀ faire par exemple avant de désinstaller l'app. Continuer ?",
-                "Windows4Windows", MessageBoxButton.YesNo, MessageBoxImage.Question);
-            if (answer == MessageBoxResult.Yes)
-            {
-                var count = _manager.RestoreEverything();
-                MessageBox.Show($"{count} élément(s) remis sur le bureau.", "Windows4Windows",
-                    MessageBoxButton.OK, MessageBoxImage.Information);
-            }
         }
 
         /// <summary>

@@ -1,9 +1,9 @@
 <Window x:Class="Windows4Windows.FenceWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        xmlns:sys="clr-namespace:System;assembly=mscorlib"
         Title="Zone"
-        MinWidth="98" MinHeight="60"
+        MinWidth="90"
+        Height="28" MinHeight="28" MaxHeight="28"
         WindowStyle="None"
         AllowsTransparency="True"
         Background="Transparent"
@@ -11,243 +11,77 @@
         ShowInTaskbar="False"
         ShowActivated="False">
 
-    <!-- WindowChrome : seuls les bords servent à étirer la zone. Le déplacement par la barre
-         de titre est géré par l'app (pas par Windows) pour éviter l'agrandissement au double-clic
-         et l'ancrage automatique sur les bords de l'écran. -->
+    <!-- Barre de titre de la zone. Le fond de la zone est dessiné à part, derrière les icônes du bureau.
+         Seuls les bords gauche et droit servent à élargir la zone ; sa hauteur suit le nombre d'icônes. -->
     <WindowChrome.WindowChrome>
         <WindowChrome CaptionHeight="0"
-                      ResizeBorderThickness="6"
+                      ResizeBorderThickness="6,0,6,0"
                       GlassFrameThickness="0"
                       CornerRadius="0"
                       UseAeroCaptionButtons="False" />
     </WindowChrome.WindowChrome>
 
-    <Border x:Name="Frame"
-            CornerRadius="6"
-            Background="#99202020"
-            MouseEnter="Frame_MouseEnter"
-            MouseLeave="Frame_MouseLeave"
-            BorderBrush="#55FFFFFF"
-            BorderThickness="1">
+    <Border x:Name="TitleBar"
+            CornerRadius="6,6,0,0" Background="#33FFFFFF"
+            Cursor="SizeAll"
+            MouseLeftButtonDown="TitleBar_MouseLeftButtonDown"
+            MouseMove="TitleBar_MouseMove"
+            MouseLeftButtonUp="TitleBar_MouseLeftButtonUp"
+            LostMouseCapture="TitleBar_LostMouseCapture">
+        <Border.ContextMenu>
+            <ContextMenu Opened="TitleMenu_Opened">
+                <MenuItem Header="Renommer la zone…" Click="Rename_Click" />
+                <MenuItem x:Name="ColorMenu" Header="Couleur de la zone" />
+                <MenuItem x:Name="SortMenu" Header="Trier les icônes par">
+                    <MenuItem Header="Ordre de rangement" Tag="Ajout" IsCheckable="True" Click="Sort_Click" />
+                    <MenuItem Header="Nom" Tag="Nom" IsCheckable="True" Click="Sort_Click" />
+                    <MenuItem Header="Type" Tag="Type" IsCheckable="True" Click="Sort_Click" />
+                    <MenuItem Header="Date de modification" Tag="Date" IsCheckable="True" Click="Sort_Click" />
+                </MenuItem>
+                <MenuItem Header="Sortir les icônes de la zone" Click="Release_Click" />
+                <MenuItem Header="Supprimer la zone" Click="Delete_Click" />
+                <Separator />
+                <MenuItem Header="Nouvelle zone" Click="NewFence_Click" />
+                <MenuItem Header="Configuration…" Click="Settings_Click" />
+            </ContextMenu>
+        </Border.ContextMenu>
         <Grid>
-            <Grid.RowDefinitions>
-                <RowDefinition Height="28" />
-                <RowDefinition Height="Auto" />
-                <RowDefinition Height="*" />
-            </Grid.RowDefinitions>
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
 
-            <Border x:Name="TitleBar"
-                    Grid.Row="0" CornerRadius="6,6,0,0" Background="#33FFFFFF"
-                    Cursor="SizeAll"
-                    MouseLeftButtonDown="TitleBar_MouseLeftButtonDown"
-                    MouseMove="TitleBar_MouseMove"
-                    MouseLeftButtonUp="TitleBar_MouseLeftButtonUp"
-                    LostMouseCapture="TitleBar_LostMouseCapture">
-                <Border.ContextMenu>
-                    <ContextMenu Opened="TitleMenu_Opened">
-                        <MenuItem Header="Renommer la zone…" Click="Rename_Click" />
-                        <MenuItem x:Name="ColorMenu" Header="Couleur de la zone" />
-                        <MenuItem x:Name="SortMenu" Header="Trier les icônes par">
-                            <MenuItem Header="Ordre d'ajout" Tag="Ajout" IsCheckable="True" Click="Sort_Click" />
-                            <MenuItem Header="Nom" Tag="Nom" IsCheckable="True" Click="Sort_Click" />
-                            <MenuItem Header="Type" Tag="Type" IsCheckable="True" Click="Sort_Click" />
-                            <MenuItem Header="Date de modification" Tag="Date" IsCheckable="True" Click="Sort_Click" />
-                        </MenuItem>
-                        <MenuItem x:Name="CollapseMenuItem" Header="Replier la zone" Click="Collapse_Click" />
-                        <MenuItem x:Name="DeleteMenuItem" Header="Supprimer la zone" Click="Delete_Click" />
-                        <Separator />
-                        <MenuItem Header="Nouvelle zone" Click="NewFence_Click" />
-                        <MenuItem Header="Configuration…" Click="Settings_Click" />
-                    </ContextMenu>
-                </Border.ContextMenu>
-                <Grid>
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="Auto" />
-                        <ColumnDefinition Width="*" />
-                        <ColumnDefinition Width="Auto" />
-                    </Grid.ColumnDefinitions>
+            <Border x:Name="AccentDot" Grid.Column="0" Width="10" Height="10" CornerRadius="3" Margin="10,0,0,0"
+                    VerticalAlignment="Center" Visibility="Collapsed" />
 
-                    <!-- Bandeau de couleur du style « Cartes ». -->
-                    <Border x:Name="AccentBar" Grid.ColumnSpan="3" Height="3" VerticalAlignment="Top"
-                            Visibility="Collapsed" IsHitTestVisible="False" />
-
-                    <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
-                        <TextBlock x:Name="CollapseButton"
-                                   Text="▾" Foreground="#CCFFFFFF" FontSize="11"
-                                   Padding="8,4,4,4" Cursor="Hand"
-                                   ToolTip="Replier / déplier la zone"
-                                   MouseLeftButtonDown="CollapseButton_MouseLeftButtonDown" />
-                        <Border x:Name="AccentDot" Width="10" Height="10" CornerRadius="3" Margin="2,0,0,0"
-                                Visibility="Collapsed" />
-                    </StackPanel>
-
-                    <TextBlock x:Name="TitleText"
-                               Grid.Column="1"
-                               Margin="6,0"
-                               ToolTip="Double-clic pour renommer"
-                               Foreground="White"
-                               FontSize="13"
-                               VerticalAlignment="Center"
-                               HorizontalAlignment="Center"
-                               TextTrimming="CharacterEllipsis" />
-                    <Border x:Name="CountBadge" Grid.Column="2" Margin="0,0,8,0" Padding="7,0"
-                            CornerRadius="8" Background="#30FFFFFF" VerticalAlignment="Center">
-                        <TextBlock x:Name="CountText" Foreground="#CCFFFFFF" FontSize="11" />
-                    </Border>
-
-                    <TextBox x:Name="TitleEdit"
-                             Grid.Column="1"
-                             Visibility="Collapsed"
-                             Margin="6,3"
-                             FontSize="13"
-                             HorizontalContentAlignment="Center"
-                             VerticalContentAlignment="Center"
-                             KeyDown="TitleEdit_KeyDown"
-                             LostKeyboardFocus="TitleEdit_LostKeyboardFocus" />
-
-                </Grid>
+            <TextBlock x:Name="TitleText"
+                       Grid.Column="1"
+                       Margin="8,0"
+                       ToolTip="Double-clic pour renommer"
+                       Foreground="White"
+                       FontSize="13"
+                       VerticalAlignment="Center"
+                       HorizontalAlignment="Center"
+                       TextTrimming="CharacterEllipsis">
+                <TextBlock.Effect>
+                    <DropShadowEffect ShadowDepth="1" BlurRadius="2" Opacity="0.6" />
+                </TextBlock.Effect>
+            </TextBlock>
+            <Border x:Name="CountBadge" Grid.Column="2" Margin="0,0,8,0" Padding="7,0"
+                    CornerRadius="8" Background="#30FFFFFF" VerticalAlignment="Center">
+                <TextBlock x:Name="CountText" Foreground="#CCFFFFFF" FontSize="11" />
             </Border>
 
-            <!-- Recherche, sous la barre de titre : apparaît quand la zone contient plus d'icônes qu'elle ne peut en afficher. -->
-            <Grid x:Name="SearchPanel" Grid.Row="1" Height="22" Margin="6,4,6,2" Visibility="Collapsed">
-                <TextBox x:Name="SearchBox"
-                         Background="#40000000"
-                         Foreground="White"
-                         CaretBrush="White"
-                         BorderBrush="#55FFFFFF"
-                         FontSize="12"
-                         Padding="4,0,18,0"
-                         VerticalContentAlignment="Center"
-                         ToolTip="Filtrer les icônes de la zone (Échap pour effacer)"
-                         PreviewMouseLeftButtonDown="SearchBox_PreviewMouseLeftButtonDown"
-                         TextChanged="SearchBox_TextChanged"
-                         KeyDown="SearchBox_KeyDown" />
-                <TextBlock x:Name="SearchPlaceholder"
-                           Text="Rechercher…"
-                           Foreground="#99FFFFFF"
-                           FontSize="12"
-                           FontStyle="Italic"
-                           Margin="7,0,0,0"
-                           VerticalAlignment="Center"
-                           IsHitTestVisible="False" />
-                <TextBlock Text="&#xE721;"
-                           FontFamily="Segoe MDL2 Assets"
-                           Foreground="#99FFFFFF"
-                           FontSize="11"
-                           Margin="0,0,5,0"
-                           HorizontalAlignment="Right"
-                           VerticalAlignment="Center"
-                           IsHitTestVisible="False" />
-            </Grid>
-
-            <Grid Grid.Row="2" Background="Transparent" AllowDrop="True"
-                  PreviewMouseLeftButtonDown="Content_PreviewMouseLeftButtonDown"
-                  DragOver="Content_DragOver" Drop="Content_Drop">
-                <TextBlock x:Name="EmptyHint"
-                           Text="Glissez des icônes du bureau ici"
-                           Foreground="#AAFFFFFF"
-                           FontStyle="Italic"
-                           TextWrapping="Wrap"
-                           TextAlignment="Center"
-                           Margin="8"
-                           HorizontalAlignment="Center"
-                           VerticalAlignment="Center" />
-
-                <ScrollViewer x:Name="ItemsScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
-                              ScrollChanged="ItemsScroll_ScrollChanged">
-                    <ScrollViewer.Resources>
-                        <!-- Barre de défilement fine : elle ne mange pas la colonne d'icônes. -->
-                        <sys:Double x:Key="{x:Static SystemParameters.VerticalScrollBarWidthKey}">8</sys:Double>
-                    </ScrollViewer.Resources>
-                    <ItemsControl x:Name="ItemsList" Margin="4">
-                        <ItemsControl.ItemsPanel>
-                            <ItemsPanelTemplate>
-                                <WrapPanel />
-                            </ItemsPanelTemplate>
-                        </ItemsControl.ItemsPanel>
-                        <ItemsControl.ItemContainerStyle>
-                            <!-- L'icône sélectionnée passe au premier plan : son nom complet déborde sur la rangée suivante. -->
-                            <Style TargetType="ContentPresenter">
-                                <Style.Triggers>
-                                    <DataTrigger Binding="{Binding IsSelected}" Value="True">
-                                        <Setter Property="Panel.ZIndex" Value="10" />
-                                    </DataTrigger>
-                                </Style.Triggers>
-                            </Style>
-                        </ItemsControl.ItemContainerStyle>
-                        <ItemsControl.ItemTemplate>
-                            <DataTemplate>
-                                <Border x:Name="ItemBorder"
-                                        Width="76" Height="76" Margin="2" CornerRadius="4"
-                                        Background="Transparent"
-                                        ToolTip="{Binding DisplayName}"
-                                        PreviewMouseLeftButtonDown="Item_PreviewMouseLeftButtonDown"
-                                        MouseMove="Item_MouseMove">
-                                    <Border.ContextMenu>
-                                        <ContextMenu>
-                                            <MenuItem Header="Ouvrir" Click="ItemOpen_Click" />
-                                            <MenuItem Header="Ouvrir l'emplacement" Click="ItemLocate_Click" />
-                                            <MenuItem Header="Renommer" InputGestureText="F2" Click="ItemRename_Click" />
-                                            <Separator />
-                                            <MenuItem Header="Retirer de la zone" Click="ItemRemove_Click" />
-                                        </ContextMenu>
-                                    </Border.ContextMenu>
-                                    <Grid>
-                                        <Image Source="{Binding Icon}" Width="32" Height="32" Margin="0,4,0,0"
-                                               HorizontalAlignment="Center" VerticalAlignment="Top" />
-                                        <!-- Un Canvas ne coupe pas son contenu : le nom complet peut dépasser de la case. -->
-                                        <Canvas Margin="0,40,0,0">
-                                            <Border x:Name="NameBorder" Width="76" Padding="2,0" CornerRadius="3"
-                                                    Background="Transparent">
-                                                <Grid>
-                                                    <TextBlock x:Name="NameText"
-                                                               Text="{Binding DisplayName}"
-                                                               Foreground="White"
-                                                               FontSize="12"
-                                                               TextAlignment="Center"
-                                                               TextWrapping="Wrap"
-                                                               TextTrimming="CharacterEllipsis"
-                                                               MaxHeight="32">
-                                                        <TextBlock.Effect>
-                                                            <DropShadowEffect ShadowDepth="1" BlurRadius="2" Opacity="0.8" />
-                                                        </TextBlock.Effect>
-                                                    </TextBlock>
-                                                    <TextBox x:Name="NameEdit"
-                                                             Visibility="Collapsed"
-                                                             FontSize="12"
-                                                             TextAlignment="Center"
-                                                             TextWrapping="Wrap"
-                                                             Padding="0"
-                                                             MaxLength="255"
-                                                             IsVisibleChanged="NameEdit_IsVisibleChanged"
-                                                             PreviewKeyDown="NameEdit_PreviewKeyDown"
-                                                             LostKeyboardFocus="NameEdit_LostKeyboardFocus" />
-                                                </Grid>
-                                            </Border>
-                                        </Canvas>
-                                    </Grid>
-                                </Border>
-                                <DataTemplate.Triggers>
-                                    <Trigger SourceName="ItemBorder" Property="IsMouseOver" Value="True">
-                                        <Setter TargetName="ItemBorder" Property="Background" Value="#33FFFFFF" />
-                                    </Trigger>
-                                    <DataTrigger Binding="{Binding IsSelected}" Value="True">
-                                        <Setter TargetName="ItemBorder" Property="Background" Value="#553D8BFD" />
-                                        <Setter TargetName="NameBorder" Property="Background" Value="#E62A64B8" />
-                                        <Setter TargetName="NameText" Property="MaxHeight" Value="Infinity" />
-                                        <Setter TargetName="NameText" Property="TextTrimming" Value="None" />
-                                    </DataTrigger>
-                                    <DataTrigger Binding="{Binding IsRenaming}" Value="True">
-                                        <Setter TargetName="NameText" Property="Visibility" Value="Hidden" />
-                                        <Setter TargetName="NameEdit" Property="Visibility" Value="Visible" />
-                                        <Setter TargetName="NameBorder" Property="Background" Value="Transparent" />
-                                    </DataTrigger>
-                                </DataTemplate.Triggers>
-                            </DataTemplate>
-                        </ItemsControl.ItemTemplate>
-                    </ItemsControl>
-                </ScrollViewer>
-            </Grid>
+            <TextBox x:Name="TitleEdit"
+                     Grid.Column="1"
+                     Visibility="Collapsed"
+                     Margin="6,3"
+                     FontSize="13"
+                     HorizontalContentAlignment="Center"
+                     VerticalContentAlignment="Center"
+                     KeyDown="TitleEdit_KeyDown"
+                     LostKeyboardFocus="TitleEdit_LostKeyboardFocus" />
         </Grid>
     </Border>
 </Window>

@@ -3,6 +3,37 @@
 Toutes les évolutions de Windows4Windows, version par version.
 Numérotation **Vx.y.z** : x = version majeure, y = nouvelles fonctionnalités, z = corrections.
 
+## [V0.8.0] - 2026-12-11
+
+Refonte du rangement, à la manière de Fences : les zones utilisent les **vraies icônes du bureau**.
+
+### Changements
+- Les fichiers rangés ne sont plus cachés (fini les attributs Caché + Système) ni déplacés :
+  ils restent sur le bureau, visibles et au même chemin, et les autres logiciels les trouvent normalement.
+- Le fond des zones est dessiné derrière les icônes du bureau ; la barre de titre reste au-dessus.
+- Glisser une icône du bureau dans une zone l'y range (à l'endroit où on la dépose) ;
+  la glisser hors de la zone l'en sort. Le glisser-déposer est celui de Windows : plus d'erreur
+  « Nom de fichier source et destination identiques ».
+- Déplacer une zone déplace ses icônes avec elle. Les bords gauche et droit élargissent la zone ;
+  sa hauteur s'adapte au nombre d'icônes.
+- Sélection, nom complet, renommage (F2), ouverture, menu clic droit : ceux de Windows, puisque ce sont ses icônes.
+- Clic droit sur la barre de titre > « Sortir les icônes de la zone ».
+- La Corbeille et les autres icônes spéciales peuvent aussi être rangées.
+
+### Retirés
+- Zone « Bureau » et option « Masquer les icônes Windows du bureau » (les icônes non rangées restent simplement sur le bureau).
+- Recherche dans une zone, zone repliable, et commande « Remettre toutes les icônes sur le bureau » (devenue inutile).
+- Flou du style Acrylique (impossible derrière les icônes) : le style garde son fond clair et ses bordures.
+
+### Migration
+- Au premier lancement, les fichiers cachés par les versions précédentes sont rendus visibles et restent dans leur zone ;
+  les icônes Windows du bureau sont réaffichées si elles avaient été masquées.
+- L'app désactive « Organiser automatiquement » et « Aligner sur la grille » sur le bureau. Ces options sont remises à la désinstallation.
+
+### Limites connues
+- Plusieurs écrans avec des mises à l'échelle différentes : le placement peut être décalé.
+- Si Windows refuse le calque derrière les icônes, le fond des zones s'affiche par-dessus les icônes (en laissant passer les clics).
+
 ## [V0.7.0] - 2026-12-10
 
 ### Nouveautés

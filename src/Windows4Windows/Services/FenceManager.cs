@@ -9,22 +9,45 @@ using Windows4Windows.Models;
 namespace Windows4Windows.Services
 {
     /// <summary>
-    /// Chef d'orchestre : charge la configuration, ouvre une fenêtre par zone, range les icônes,
-    /// surveille le bureau et enregistre les changements.
+    /// Chef d'orchestre, à la manière de Fences : les fichiers restent sur le bureau, visibles et à leur chemin.
+    /// Une zone est un fond dessiné derrière les icônes, avec une barre de titre ; les vraies icônes de Windows
+    /// qui lui appartiennent sont alignées à l'intérieur.
     ///
-    /// Un fichier du bureau glissé dans une zone reste à sa place mais devient « protégé »
-    /// (attributs Caché + Système) : il n'apparaît plus sur le bureau Windows, et les logiciels
-    /// qui l'utilisent le trouvent toujours au même chemin. Il redevient visible quand on le retire
-    /// de la zone ou qu'on supprime la zone.
-    /// (Les V0.2.3 à V0.4.1 déplaçaient les fichiers dans <see cref="ItemStorage"/> : ils sont remis en place au lancement.)
+    /// Glisser une icône du bureau dans une zone l'y range ; la glisser hors de la zone l'en sort.
+    /// Déplacer ou élargir une zone déplace ses icônes avec elle.
+    ///
+    /// Les anciennes versions cachaient les fichiers (attributs Caché + Système) ou les déplaçaient dans AppData :
+    /// au lancement, tout est remis visible et à sa place.
     /// </summary>
     public class FenceManager
     {
+        private const string UserAction = "user";
+        private const string Background = "background";
+
+        /// <summary>Marge intérieure d'une zone autour des icônes, en unités WPF.</summary>
+        private const double PaddingDip = 6;
+
         private readonly AppConfig _config;
         private readonly List<FenceWindow> _windows = new();
         private readonly DispatcherTimer _saveTimer;
+        private readonly DispatcherTimer _tick;
+        private readonly DispatcherTimer _scanTimer;
         private readonly List<FileSystemWatcher> _watchers = new();
+        private readonly DesktopView _view = new();
+
+        /// <summary>Dernière position connue de chaque icône du bureau (repère de la fenêtre des icônes).</summary>
+        private readonly Dictionary<string, NativeMethods.POINT> _lastPos = new(StringComparer.OrdinalIgnoreCase);
+
+        private string _pendingScan = Background;
         private bool _stopping;
+        private bool _desktopReady;
+        private bool _desktopErrorLogged;
+        private IntPtr _iconsWindow;
+        private IntPtr _layer;
+        private NativeMethods.POINT _spacing = new(75, 100);
+        private bool _mouseWasDown;
+        private int _tickCount;
+        private DateTime _lastDragLayout;
 
         public FenceManager()
         {
@@ -37,9 +60,17 @@ namespace Windows4Windows.Services
                 _saveTimer.Stop();
                 SaveNow();
             };
+            _tick = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(100) };
+            _tick.Tick += (_, _) => OnTick();
+            _scanTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(350) };
+            _scanTimer.Tick += (_, _) =>
+            {
+                _scanTimer.Stop();
+                var reason = _pendingScan;
+                _pendingScan = Background;
+                Scan(reason);
+            };
         }
-
-        public bool HideDesktopIcons => _config.HideDesktopIcons;
 
         public AppSettings Settings => _config.Settings;
 
@@ -78,44 +109,31 @@ namespace Windows4Windows.Services
 
         /// <summary>Position et taille des autres zones, pour l'aimantation.</summary>
         public IEnumerable<Rect> OtherFenceBounds(FenceWindow self) =>
-            _windows.Where(w => w != self && w.IsVisible)
-                .Select(w => new Rect(w.Left, w.Top, w.ActualWidth, w.ActualHeight))
-                .ToList();
+            _windows.Where(w => w != self && w.IsVisible).Select(w => w.BoundsDip).ToList();
+
+        // --- Démarrage et arrêt ---
 
         public void Start()
         {
-            UndoHiddenAttributes();
-            MigrateStoredItems();
-            UnprotectOrphans();
+            MigrateFromHiddenFiles();
 
-            // Oublier les éléments qui n'existent plus (supprimés pendant que l'app était fermée).
             foreach (var fence in _config.Fences)
             {
-                fence.Items.RemoveAll(p => !DesktopIcons.Exists(p));
+                // Plus de zone « Bureau » ni de zone repliée : ce sont désormais des zones ordinaires.
+                fence.IsCatchAll = false;
+                fence.Collapsed = false;
+                // Oublier les fichiers qui n'existent plus (supprimés pendant que l'app était fermée).
+                fence.Items.RemoveAll(k => IsFileKey(k) && !DesktopIcons.Exists(k));
             }
-            foreach (var stored in _config.OriginalLocations.Keys.Where(k => !DesktopIcons.Exists(k)).ToList())
-            {
-                _config.OriginalLocations.Remove(stored);
-            }
-
             if (_config.Fences.Count == 0)
             {
                 _config.Fences.Add(new FenceConfig { Title = "Ma zone" });
             }
 
+            ConnectDesktop();
             foreach (var fence in _config.Fences.ToList())
             {
                 OpenWindow(fence);
-            }
-
-            if (_config.HideDesktopIcons)
-            {
-                CollectUnassignedItems();
-                DesktopIcons.SetWindowsIconsVisible(false);
-            }
-            else
-            {
-                RemoveCatchAll();
             }
 
             // L'installateur peut avoir activé le lancement automatique : on reprend son choix.
@@ -125,12 +143,17 @@ namespace Windows4Windows.Services
             }
             StartupRegistration.Apply(_config.Settings.StartWithWindows);
             WatchDesktop();
+            _tick.Start();
+            // Premier placement des icônes une fois les zones affichées.
+            Application.Current.Dispatcher.BeginInvoke(new Action(() => Scan(Background)), DispatcherPriority.ApplicationIdle);
             RequestSave();
         }
 
         public void Stop()
         {
             _stopping = true;
+            _tick.Stop();
+            _scanTimer.Stop();
             _saveTimer.Dispatcher.BeginInvoke(new Action(_saveTimer.Stop));
             foreach (var watcher in _watchers)
             {
@@ -140,111 +163,147 @@ namespace Windows4Windows.Services
             foreach (var window in _windows)
             {
                 window.AllowClose = true;
+                window.Backdrop?.Dispose();
+                window.Backdrop = null;
             }
-            // Ne jamais laisser le bureau sans icônes quand l'app est fermée.
-            if (_config.HideDesktopIcons)
-            {
-                DesktopIcons.SetWindowsIconsVisible(true);
-            }
-        }
-
-        /// <summary>La V0.2.2 cachait les fichiers avec l'attribut « Caché » : on annule ça une fois pour toutes.</summary>
-        private void UndoHiddenAttributes()
-        {
-            foreach (var path in _config.HiddenByApp)
-            {
-                if (DesktopIcons.Exists(path))
-                {
-                    DesktopIcons.SetHidden(path, false);
-                }
-            }
-            _config.HiddenByApp.Clear();
         }
 
         /// <summary>
-        /// Les V0.2.3 à V0.4.1 déplaçaient les fichiers dans AppData : on les remet à leur chemin d'origine
-        /// et on les rend protégés à la place.
+        /// Se connecte aux icônes du bureau : désactive l'organisation automatique et l'alignement sur la grille
+        /// (sinon Windows replacerait les icônes rangées), et trouve le calque derrière les icônes.
         /// </summary>
-        private void MigrateStoredItems()
+        private void ConnectDesktop()
         {
+            const uint mask = DesktopView.FWF_AUTOARRANGE | DesktopView.FWF_SNAPTOGRID;
+            try
+            {
+                _iconsWindow = DesktopLayer.FindIconsWindow();
+                var spacing = _view.Spacing();
+                if (spacing.X > 0 && spacing.Y > 0)
+                {
+                    _spacing = spacing;
+                }
+                var flags = _view.GetFolderFlags();
+                _config.OriginalDesktopFlags ??= flags & mask;
+                if ((flags & mask) != 0)
+                {
+                    _view.SetFolderFlags(mask, 0);
+                    Log.Info("Organisation automatique et alignement des icônes du bureau désactivés");
+                }
+                _layer = DesktopLayer.FindLayerBehindIcons();
+                if (_layer == IntPtr.Zero)
+                {
+                    Log.Error("Calque derrière les icônes introuvable : fond des zones affiché par-dessus les icônes");
+                }
+                _desktopReady = _iconsWindow != IntPtr.Zero;
+                _desktopErrorLogged = false;
+                _lastPos.Clear();
+            }
+            catch (Exception ex)
+            {
+                _desktopReady = false;
+                if (!_desktopErrorLogged)
+                {
+                    Log.Error("Connexion aux icônes du bureau impossible", ex);
+                    _desktopErrorLogged = true;
+                }
+            }
+        }
+
+        /// <summary>L'Explorateur a redémarré : on se reconnecte et on recrée les fonds des zones.</summary>
+        private void ReconnectDesktop()
+        {
+            Log.Info("Bureau Windows rechargé : reconnexion");
+            _view.Reset();
+            ConnectDesktop();
+            foreach (var window in _windows)
+            {
+                window.Backdrop?.Dispose();
+                window.Backdrop = CreateBackdrop();
+                window.ApplySettings(_config.Settings);
+            }
+            Scan(Background);
+        }
+
+        // --- Migration depuis les anciennes versions (fichiers cachés ou déplacés) ---
+
+        private void MigrateFromHiddenFiles()
+        {
+            // V0.2.2 : attribut « Caché ».
+            foreach (var path in _config.HiddenByApp.Where(DesktopIcons.Exists))
+            {
+                DesktopIcons.SetHidden(path, false);
+            }
+            _config.HiddenByApp.Clear();
+
+            // V0.2.3 à V0.4.1 : fichiers déplacés dans AppData.
             foreach (var fence in _config.Fences)
             {
                 for (var i = 0; i < fence.Items.Count; i++)
                 {
-                    var path = fence.Items[i];
-                    if (ItemStorage.IsStored(path))
+                    if (ItemStorage.IsStored(fence.Items[i]))
                     {
-                        var restored = RestoreToDesktop(path);
-                        if (restored != null)
-                        {
-                            fence.Items[i] = restored;
-                            path = restored;
-                        }
-                    }
-                    if (!fence.IsCatchAll)
-                    {
-                        Protect(path);
+                        fence.Items[i] = RestoreToDesktop(fence.Items[i]) ?? fence.Items[i];
                     }
                 }
                 ItemStorage.DeleteFolderIfEmpty(ItemStorage.FolderFor(fence.Id));
             }
             ItemStorage.DeleteFolderIfEmpty(ItemStorage.Root);
+
+            // V0.4.2 à V0.7 : attributs Caché + Système.
+            var count = 0;
+            foreach (var path in _config.ProtectedByApp.ToList())
+            {
+                if (!DesktopIcons.Exists(path) || !DesktopIcons.IsOnDesktop(path) || DesktopIcons.SetProtected(path, false))
+                {
+                    _config.ProtectedByApp.Remove(path);
+                    count++;
+                }
+                else
+                {
+                    Log.Error($"Impossible de rendre visible {path}");
+                }
+            }
+            if (count > 0)
+            {
+                Log.Info($"Migration : {count} fichier(s) rendus visibles sur le bureau");
+            }
+
+            // Ancien mode « bureau masqué » : on réaffiche les icônes Windows.
+            if (_config.HideDesktopIcons)
+            {
+                DesktopIcons.SetWindowsIconsVisible(true);
+                _config.HideDesktopIcons = false;
+            }
         }
 
-        /// <summary>Rend invisible sur le bureau un fichier rangé dans une zone (sans le déplacer).</summary>
-        private void Protect(string path)
+        /// <summary>Remet un fichier rangé dans AppData sur le bureau. Renvoie son nouveau chemin, ou null en cas d'échec.</summary>
+        private string? RestoreToDesktop(string storedPath)
         {
-            if (!DesktopIcons.IsOnDesktop(path) || !DesktopIcons.Exists(path) ||
-                _config.ProtectedByApp.Contains(path, StringComparer.OrdinalIgnoreCase))
+            if (!ItemStorage.IsStored(storedPath) || !DesktopIcons.Exists(storedPath))
             {
-                return;
+                return null;
             }
-            // Fichier déjà caché par l'utilisateur : on n'y touche pas.
-            if (DesktopIcons.IsHidden(path))
+            var userDesktop = Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory);
+            var original = _config.OriginalLocations.TryGetValue(storedPath, out var o)
+                ? o
+                : Path.Combine(userDesktop, Path.GetFileName(storedPath));
+            var folder = Path.GetDirectoryName(original) ?? userDesktop;
+            var destination = ItemStorage.FreePath(folder, Path.GetFileName(original), Directory.Exists(storedPath));
+            if (!ItemStorage.TryMove(storedPath, destination))
             {
-                return;
+                return null;
             }
-            if (DesktopIcons.SetProtected(path, true))
-            {
-                _config.ProtectedByApp.Add(path);
-            }
-        }
-
-        /// <summary>Rend de nouveau visible sur le bureau un fichier que l'app avait protégé.</summary>
-        private bool Unprotect(string path)
-        {
-            var index = _config.ProtectedByApp.FindIndex(p => string.Equals(p, path, StringComparison.OrdinalIgnoreCase));
-            if (index < 0)
-            {
-                return false;
-            }
-            // Sécurité : on ne modifie les attributs que des fichiers du Bureau.
-            if (!DesktopIcons.Exists(path) || !DesktopIcons.IsOnDesktop(path) || DesktopIcons.SetProtected(path, false))
-            {
-                _config.ProtectedByApp.RemoveAt(index);
-                return true;
-            }
-            Log.Error($"Impossible de rendre visible {path}");
-            return false;
-        }
-
-        /// <summary>Fichiers protégés par l'app qui ne sont plus dans aucune zone : on les rend visibles.</summary>
-        private void UnprotectOrphans()
-        {
-            var assigned = new HashSet<string>(_config.Fences.SelectMany(f => f.Items), StringComparer.OrdinalIgnoreCase);
-            foreach (var path in _config.ProtectedByApp.Where(p => !assigned.Contains(p)).ToList())
-            {
-                Unprotect(path);
-            }
+            _config.OriginalLocations.Remove(storedPath);
+            return destination;
         }
 
         /// <summary>
-        /// Éléments du Bureau invisibles (Caché + Système) qui ne sont rangés dans aucune zone :
-        /// typiquement après une configuration perdue. desktop.ini et thumbs.db sont ignorés.
+        /// Éléments du Bureau invisibles (Caché + Système), par exemple laissés par une ancienne version.
+        /// desktop.ini et thumbs.db sont ignorés.
         /// </summary>
         public List<string> FindInvisibleDesktopItems()
         {
-            var assigned = new HashSet<string>(_config.Fences.SelectMany(f => f.Items), StringComparer.OrdinalIgnoreCase);
             var result = new List<string>();
             foreach (var folder in DesktopIcons.DesktopFolders().Distinct(StringComparer.OrdinalIgnoreCase))
             {
@@ -256,8 +315,7 @@ namespace Windows4Windows.Services
                 {
                     var name = Path.GetFileName(entry);
                     if (name.Equals("desktop.ini", StringComparison.OrdinalIgnoreCase) ||
-                        name.Equals("thumbs.db", StringComparison.OrdinalIgnoreCase) ||
-                        assigned.Contains(entry))
+                        name.Equals("thumbs.db", StringComparison.OrdinalIgnoreCase))
                     {
                         continue;
                     }
@@ -295,33 +353,28 @@ namespace Windows4Windows.Services
             return count;
         }
 
-        // --- Glisser une icône hors de la zone (vers l'Explorateur) ---
-
         /// <summary>
-        /// Avant de glisser une icône vers l'extérieur, on retire temporairement les attributs Caché + Système
-        /// pour que la copie faite par l'Explorateur soit visible. Ils sont remis peu après.
+        /// Appelé par le désinstallateur : rend visibles les fichiers des anciennes versions, réaffiche les icônes,
+        /// remet les options d'origine du bureau et retire le lancement automatique.
         /// </summary>
-        public void BeginExternalDrag(string path)
+        public static void RestoreForUninstall()
         {
-            if (_config.ProtectedByApp.Contains(path, StringComparer.OrdinalIgnoreCase))
+            var manager = new FenceManager { _stopping = true };
+            manager.MigrateFromHiddenFiles();
+            if (manager._config.OriginalDesktopFlags is uint original)
             {
-                DesktopIcons.SetProtected(path, false);
-            }
-        }
-
-        public void EndExternalDrag(string path)
-        {
-            // La copie de l'Explorateur peut démarrer juste après le dépôt : on attend un peu avant de recacher.
-            var timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(3) };
-            timer.Tick += (_, _) =>
-            {
-                timer.Stop();
-                if (_config.ProtectedByApp.Contains(path, StringComparer.OrdinalIgnoreCase) && DesktopIcons.Exists(path))
+                try
                 {
-                    DesktopIcons.SetProtected(path, true);
+                    manager._view.SetFolderFlags(DesktopView.FWF_AUTOARRANGE | DesktopView.FWF_SNAPTOGRID, original);
+                    manager._config.OriginalDesktopFlags = null;
                 }
-            };
-            timer.Start();
+                catch (Exception ex)
+                {
+                    Log.Error("Options du bureau non rétablies", ex);
+                }
+            }
+            StartupRegistration.Apply(false);
+            manager.SaveNow();
         }
 
         // --- Zones ---
@@ -336,329 +389,435 @@ namespace Windows4Windows.Services
                 Top = 80 + offset
             };
             _config.Fences.Add(fence);
-            OpenWindow(fence);
+            var window = OpenWindow(fence);
+            Layout(window);
             RequestSave();
         }
 
-        public bool CanDelete(FenceConfig fence) => !(fence.IsCatchAll && _config.HideDesktopIcons);
-
+        /// <summary>Supprime une zone. Ses icônes restent sur le bureau, à leur place.</summary>
         public void DeleteFence(FenceConfig fence)
         {
-            if (!CanDelete(fence))
-            {
-                return;
-            }
             _config.Fences.Remove(fence);
-            foreach (var path in fence.Items)
-            {
-                Unprotect(RestoreToDesktop(path) ?? path);
-            }
-            ItemStorage.DeleteFolderIfEmpty(ItemStorage.FolderFor(fence.Id));
-
             var window = WindowFor(fence);
             if (window != null)
             {
                 _windows.Remove(window);
+                window.Backdrop?.Dispose();
+                window.Backdrop = null;
                 window.AllowClose = true;
                 window.Close();
             }
             RequestSave();
         }
 
-        /// <summary>
-        /// Appelé par le désinstallateur : remet tous les fichiers rangés sur le bureau,
-        /// réaffiche les icônes Windows et retire le lancement automatique.
-        /// </summary>
-        public static void RestoreForUninstall()
+        /// <summary>Sort toutes les icônes de la zone (elles restent où elles sont, mais ne suivent plus la zone).</summary>
+        public void ReleaseItems(FenceConfig fence)
         {
-            var manager = new FenceManager();
-            manager._config.HiddenByApp.ForEach(p => DesktopIcons.SetHidden(p, false));
-            manager._config.HiddenByApp.Clear();
-            manager._config.HideDesktopIcons = false;
-            manager._stopping = true;
-            manager.RestoreEverything();
-            DesktopIcons.SetWindowsIconsVisible(true);
-            StartupRegistration.Apply(false);
-            manager.SaveNow();
-        }
-
-        /// <summary>Remet sur le bureau tous les fichiers rangés et vide les zones (avant de désinstaller, par exemple).</summary>
-        public int RestoreEverything()
-        {
-            var count = 0;
-            foreach (var fence in _config.Fences)
+            fence.Items.Clear();
+            var window = WindowFor(fence);
+            if (window != null)
             {
-                foreach (var path in fence.Items.ToList())
-                {
-                    if (Unprotect(path))
-                    {
-                        fence.Items.Remove(path);
-                        WindowFor(fence)?.RemoveItem(path);
-                        count++;
-                        continue;
-                    }
-                    if (!ItemStorage.IsStored(path))
-                    {
-                        continue;
-                    }
-                    fence.Items.Remove(path);
-                    WindowFor(fence)?.RemoveItem(path);
-                    var restored = RestoreToDesktop(path);
-                    if (restored == null)
-                    {
-                        // Échec : on le garde dans la zone pour ne rien perdre de vue.
-                        fence.Items.Add(path);
-                        WindowFor(fence)?.AddItem(path);
-                    }
-                    else
-                    {
-                        count++;
-                    }
-                }
-                ItemStorage.DeleteFolderIfEmpty(ItemStorage.FolderFor(fence.Id));
-            }
-            if (_config.HideDesktopIcons)
-            {
-                CollectUnassignedItems();
+                Layout(window);
             }
             RequestSave();
-            return count;
         }
 
-        private void OpenWindow(FenceConfig fence)
+        public void SetSort(FenceConfig fence, string sort)
         {
-            var window = new FenceWindow(fence, this);
+            fence.SortBy = sort;
+            var window = WindowFor(fence);
+            if (window != null)
+            {
+                Layout(window);
+            }
+            RequestSave();
+        }
+
+        private FenceWindow OpenWindow(FenceConfig fence)
+        {
+            var window = new FenceWindow(fence, this) { Backdrop = CreateBackdrop() };
             _windows.Add(window);
             window.Show();
+            window.ApplySettings(_config.Settings);
+            PlaceBackdrop(window);
+            return window;
+        }
+
+        private ZoneBackdrop? CreateBackdrop()
+        {
+            try
+            {
+                return new ZoneBackdrop(_layer);
+            }
+            catch (Exception ex)
+            {
+                Log.Error("Fond de zone derrière les icônes impossible, affichage par-dessus", ex);
+                try
+                {
+                    return new ZoneBackdrop(IntPtr.Zero);
+                }
+                catch (Exception inner)
+                {
+                    Log.Error("Fond de zone impossible", inner);
+                    return null;
+                }
+            }
         }
 
         private FenceWindow? WindowFor(FenceConfig fence) => _windows.FirstOrDefault(w => w.Config == fence);
 
-        // --- Icônes ---
-
-        /// <summary>Range un élément dans une zone (il quitte la zone où il était).</summary>
-        public void MoveItemTo(string path, FenceConfig target)
+        /// <summary>La zone a bougé ou changé de largeur : son fond et ses icônes suivent.</summary>
+        public void OnZoneMoved(FenceWindow window, bool dragging)
         {
-            if (target.Items.Contains(path, StringComparer.OrdinalIgnoreCase))
+            if (_stopping || !_windows.Contains(window))
             {
                 return;
             }
-            RemoveItemEverywhere(path);
-            var finalPath = PlaceFor(path, target);
-            if (!target.Items.Contains(finalPath, StringComparer.OrdinalIgnoreCase))
+            PlaceBackdrop(window);
+            // Pendant le déplacement, on limite la fréquence pour rester fluide.
+            if (!dragging || DateTime.UtcNow - _lastDragLayout > TimeSpan.FromMilliseconds(90))
             {
-                target.Items.Add(finalPath);
-                WindowFor(target)?.AddItem(finalPath);
+                _lastDragLayout = DateTime.UtcNow;
+                Layout(window);
             }
             RequestSave();
         }
 
-        /// <summary>Retire un élément de sa zone : s'il était rangé, il retourne sur le bureau.</summary>
-        /// <summary>
-        /// Renomme le vrai fichier ou dossier (comme l'Explorateur) et met la zone à jour.
-        /// Renvoie null si tout va bien, sinon le message d'erreur à afficher.
-        /// </summary>
-        public string? RenameItem(string path, string currentDisplayName, string newName)
+        /// <summary>Largeur de zone (pixels) calée sur un nombre entier de colonnes d'icônes.</summary>
+        public int SnapWidthPx(FenceWindow window, int widthPx)
         {
-            newName = newName.Trim().TrimEnd('.');
-            if (newName.Length == 0)
+            var pad = PaddingPx(window);
+            var columns = Math.Max(1, (int)Math.Round((widthPx - 2.0 * pad) / _spacing.X));
+            return columns * _spacing.X + 2 * pad;
+        }
+
+        private static int PaddingPx(FenceWindow window) => (int)Math.Round(PaddingDip * window.Scale);
+
+        private static int TitlePx(FenceWindow window) => (int)Math.Round(FenceWindow.TitleHeight * window.Scale);
+
+        private void PlaceBackdrop(FenceWindow window)
+        {
+            var r = window.BoundsPx;
+            window.Backdrop?.Place(r.Left, r.Top, r.Right - r.Left, r.Bottom - r.Top);
+        }
+
+        // --- Placement des icônes dans les zones ---
+
+        /// <summary>Icônes de la zone dans l'ordre d'affichage (tri choisi ; dossiers d'abord pour nom, type, date).</summary>
+        private List<string> OrderedItems(FenceConfig fence)
+        {
+            var present = fence.Items.Where(k => _lastPos.ContainsKey(k)).ToList();
+            if (fence.SortBy == FenceSorts.Added || string.IsNullOrEmpty(fence.SortBy))
             {
-                return "Le nom ne peut pas être vide.";
+                return present;
             }
-            if (newName.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0)
+            var infos = present.Select(k => new ItemInfo(k)).ToList();
+            infos.Sort((a, b) =>
             {
-                return "Un nom de fichier ne peut pas contenir les caractères suivants :\n\\ / : * ? \" < > |";
+                if (a.IsFolder != b.IsFolder)
+                {
+                    return a.IsFolder ? -1 : 1;
+                }
+                var result = fence.SortBy switch
+                {
+                    FenceSorts.Type => string.Compare(a.Extension, b.Extension, StringComparison.OrdinalIgnoreCase),
+                    FenceSorts.Date => b.Modified.CompareTo(a.Modified),
+                    _ => 0
+                };
+                return result != 0 ? result : NativeMethods.StrCmpLogicalW(a.Name, b.Name);
+            });
+            return infos.Select(i => i.Key).ToList();
+        }
+
+        private sealed class ItemInfo
+        {
+            public ItemInfo(string key)
+            {
+                Key = key;
+                Name = ShellIcons.GetDisplayName(key);
+                IsFolder = Directory.Exists(key);
+                Extension = IsFolder || !IsFileKey(key) ? string.Empty : Path.GetExtension(key);
+                try
+                {
+                    Modified = IsFolder ? Directory.GetLastWriteTime(key) : IsFileKey(key) ? File.GetLastWriteTime(key) : DateTime.MinValue;
+                }
+                catch (Exception)
+                {
+                    Modified = DateTime.MinValue;
+                }
             }
 
-            var isFolder = Directory.Exists(path);
-            // Extension masquée (raccourcis .lnk, ou option « extensions masquées » de l'Explorateur) : on la garde.
-            if (!isFolder && !string.Equals(currentDisplayName, Path.GetFileName(path), StringComparison.OrdinalIgnoreCase))
-            {
-                newName += Path.GetExtension(path);
-            }
+            public string Key { get; }
+            public string Name { get; }
+            public bool IsFolder { get; }
+            public string Extension { get; }
+            public DateTime Modified { get; }
+        }
 
-            var folder = Path.GetDirectoryName(path);
-            if (string.IsNullOrEmpty(folder))
-            {
-                return "Emplacement introuvable.";
-            }
-            var newPath = Path.Combine(folder, newName);
-            if (string.Equals(newPath, path, StringComparison.Ordinal))
-            {
-                return null;
-            }
-            var caseOnly = string.Equals(newPath, path, StringComparison.OrdinalIgnoreCase);
-            if (!caseOnly && (File.Exists(newPath) || Directory.Exists(newPath)))
-            {
-                return $"Un élément nommé « {newName} » existe déjà à cet endroit.";
-            }
+        /// <summary>Clé d'un vrai fichier ou dossier (et non d'un élément virtuel comme la Corbeille, « ::{GUID} »).</summary>
+        private static bool IsFileKey(string key) => !key.StartsWith("::", StringComparison.Ordinal);
 
+        /// <summary>Origine de la fenêtre des icônes à l'écran (les positions d'icônes sont relatives à elle).</summary>
+        private NativeMethods.POINT IconsOrigin()
+        {
+            var origin = new NativeMethods.POINT(0, 0);
+            if (_iconsWindow != IntPtr.Zero)
+            {
+                NativeMethods.ClientToScreen(_iconsWindow, ref origin);
+            }
+            return origin;
+        }
+
+        /// <summary>Grille d'une zone : première case (pixels écran) et nombre de colonnes.</summary>
+        private (int Left, int Top, int Columns) Grid(FenceWindow window)
+        {
+            var r = window.BoundsPx;
+            var pad = PaddingPx(window);
+            var inner = r.Right - r.Left - 2 * pad;
+            var columns = Math.Max(1, inner / _spacing.X);
+            var left = r.Left + pad + Math.Max(0, (inner - columns * _spacing.X) / 2);
+            return (left, r.Top + TitlePx(window) + pad, columns);
+        }
+
+        /// <summary>Aligne les icônes de la zone et ajuste sa hauteur à leur nombre.</summary>
+        private void Layout(FenceWindow window)
+        {
+            var items = OrderedItems(window.Config);
+            var grid = Grid(window);
+            var rows = Math.Max(1, (items.Count + grid.Columns - 1) / grid.Columns);
+            window.BodyHeightPx = rows * _spacing.Y + 2 * PaddingPx(window);
+            window.SetCount(items.Count);
+            PlaceBackdrop(window);
+
+            if (!_desktopReady || items.Count == 0)
+            {
+                return;
+            }
+            var origin = IconsOrigin();
+            var targets = new Dictionary<string, NativeMethods.POINT>(StringComparer.OrdinalIgnoreCase);
+            for (var i = 0; i < items.Count; i++)
+            {
+                var target = new NativeMethods.POINT(
+                    grid.Left + i % grid.Columns * _spacing.X - origin.X,
+                    grid.Top + i / grid.Columns * _spacing.Y - origin.Y);
+                if (!_lastPos.TryGetValue(items[i], out var current) || current.X != target.X || current.Y != target.Y)
+                {
+                    targets[items[i]] = target;
+                }
+            }
             try
             {
-                if (caseOnly)
+                _view.SetPositions(targets);
+                foreach (var (key, point) in targets)
                 {
-                    // Changement de majuscules seulement : on passe par un nom temporaire.
-                    var temp = Path.Combine(folder, $"{Guid.NewGuid():N}.w4w-tmp");
-                    MovePath(path, temp, isFolder);
-                    MovePath(temp, newPath, isFolder);
-                }
-                else
-                {
-                    MovePath(path, newPath, isFolder);
+                    _lastPos[key] = point;
                 }
             }
-            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
+            catch (Exception ex)
             {
-                Log.Error($"Renommage impossible : {path} -> {newPath}", ex);
-                return ex is UnauthorizedAccessException
-                    ? "Windows refuse de renommer cet élément (droits administrateur nécessaires, par exemple pour le bureau public)."
-                    : $"Renommage impossible : {ex.Message}";
+                Log.Error("Placement des icônes impossible", ex);
             }
+        }
 
-            Log.Info($"Renommé : {path} -> {newPath}");
-            OnRenamed(path, newPath);
+        /// <summary>Zone qui contient le point donné (pixels écran), s'il y en a une.</summary>
+        private FenceWindow? ZoneAt(int x, int y)
+        {
+            foreach (var window in _windows)
+            {
+                var r = window.BoundsPx;
+                if (x >= r.Left && x < r.Right && y >= r.Top && y < r.Bottom)
+                {
+                    return window;
+                }
+            }
             return null;
         }
 
-        private static void MovePath(string from, string to, bool isFolder)
+        /// <summary>Rang où insérer une icône déposée au point donné (pixels écran) dans la zone.</summary>
+        private int DropIndex(FenceWindow window, int x, int y, int count)
         {
-            if (isFolder)
-            {
-                Directory.Move(from, to);
-            }
-            else
-            {
-                File.Move(from, to);
-            }
+            var grid = Grid(window);
+            var column = Math.Max(0, Math.Min(grid.Columns - 1, (x - grid.Left) / _spacing.X));
+            var row = Math.Max(0, (y - grid.Top) / _spacing.Y);
+            return Math.Max(0, Math.Min(count, row * grid.Columns + column));
         }
 
-        public void RemoveItem(string path, FenceConfig fence)
-        {
-            fence.Items.RemoveAll(p => string.Equals(p, path, StringComparison.OrdinalIgnoreCase));
-            WindowFor(fence)?.RemoveItem(path);
-            ItemStorage.DeleteFolderIfEmpty(ItemStorage.FolderFor(fence.Id));
-            var onDesktop = RestoreToDesktop(path) ?? path;
-            Unprotect(onDesktop);
+        private FenceConfig? FenceOf(string key) =>
+            _config.Fences.FirstOrDefault(f => f.Items.Contains(key, StringComparer.OrdinalIgnoreCase));
 
-            // Bureau Windows masqué : l'icône retirée va dans la zone « Bureau ».
-            if (_config.HideDesktopIcons && !fence.IsCatchAll && DesktopIcons.IsOnDesktop(onDesktop))
-            {
-                AddToCatchAll(onDesktop);
-            }
-            RequestSave();
-        }
-
-        private void RemoveItemEverywhere(string path)
+        private void RequestScan(string reason, int delayMs = 350)
         {
-            foreach (var fence in _config.Fences)
+            if (reason == UserAction)
             {
-                if (fence.Items.RemoveAll(p => string.Equals(p, path, StringComparison.OrdinalIgnoreCase)) > 0)
-                {
-                    WindowFor(fence)?.RemoveItem(path);
-                }
+                _pendingScan = UserAction;
             }
+            _scanTimer.Stop();
+            _scanTimer.Interval = TimeSpan.FromMilliseconds(delayMs);
+            _scanTimer.Start();
         }
 
         /// <summary>
-        /// Prépare un élément pour la zone cible et renvoie son chemin (qui ne change plus) :
-        /// protégé (invisible sur le bureau) pour une zone normale, visible pour la zone « Bureau ».
-        /// Les fichiers venant d'ailleurs que le bureau ne sont pas modifiés (simple raccourci).
+        /// Relit la position de toutes les icônes du bureau et en déduit les rangements :
+        /// une icône que l'utilisateur dépose dans une zone y entre, une icône qu'il en sort la quitte.
+        /// Une icône déplacée par Windows (et non par l'utilisateur) est remise à sa place dans sa zone.
         /// </summary>
-        private string PlaceFor(string path, FenceConfig target)
+        private void Scan(string reason)
         {
-            if (ItemStorage.IsStored(path))
-            {
-                path = RestoreToDesktop(path) ?? path;
-            }
-            if (target.IsCatchAll)
-            {
-                Unprotect(path);
-            }
-            else
-            {
-                Protect(path);
-            }
-            return path;
-        }
-
-        /// <summary>Remet un fichier rangé sur le bureau. Renvoie son chemin sur le bureau, ou null s'il n'était pas rangé / en cas d'échec.</summary>
-        private string? RestoreToDesktop(string storedPath)
-        {
-            if (!ItemStorage.IsStored(storedPath) || !DesktopIcons.Exists(storedPath))
-            {
-                return null;
-            }
-
-            var userDesktop = Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory);
-            var original = _config.OriginalLocations.TryGetValue(storedPath, out var o)
-                ? o
-                : Path.Combine(userDesktop, Path.GetFileName(storedPath));
-            var folder = Path.GetDirectoryName(original) ?? userDesktop;
-            var destination = ItemStorage.FreePath(folder, Path.GetFileName(original), Directory.Exists(storedPath));
-
-            if (!ItemStorage.TryMove(storedPath, destination))
-            {
-                return null;
-            }
-            _config.OriginalLocations.Remove(storedPath);
-            return destination;
-        }
-
-        // --- Masquer le bureau Windows ---
-
-        public void SetHideDesktopIcons(bool hide)
-        {
-            _config.HideDesktopIcons = hide;
-            if (hide)
-            {
-                CollectUnassignedItems();
-            }
-            else
-            {
-                // La zone « Bureau » ne sert qu'au mode masqué : les icônes retournent sur le bureau Windows.
-                RemoveCatchAll();
-            }
-            DesktopIcons.SetWindowsIconsVisible(!hide);
-            RequestSave();
-        }
-
-        private void RemoveCatchAll()
-        {
-            foreach (var catchAll in _config.Fences.Where(f => f.IsCatchAll).ToList())
-            {
-                DeleteFence(catchAll);
-            }
-        }
-
-        private FenceConfig EnsureCatchAll()
-        {
-            var catchAll = _config.Fences.FirstOrDefault(f => f.IsCatchAll);
-            if (catchAll == null)
-            {
-                catchAll = new FenceConfig { Title = "Bureau", IsCatchAll = true, Left = 420, Top = 80 };
-                _config.Fences.Add(catchAll);
-                OpenWindow(catchAll);
-            }
-            return catchAll;
-        }
-
-        private void AddToCatchAll(string path)
-        {
-            if (_config.Fences.Any(f => f.Items.Contains(path, StringComparer.OrdinalIgnoreCase)))
+            if (_stopping)
             {
                 return;
             }
-            var catchAll = EnsureCatchAll();
-            catchAll.Items.Add(path);
-            WindowFor(catchAll)?.AddItem(path);
+            if (!_desktopReady)
+            {
+                ConnectDesktop();
+                if (!_desktopReady)
+                {
+                    return;
+                }
+            }
+
+            List<DesktopIcon> icons;
+            try
+            {
+                icons = _view.Snapshot();
+            }
+            catch (Exception ex)
+            {
+                Log.Error("Lecture des icônes du bureau impossible", ex);
+                _desktopReady = false;
+                return;
+            }
+
+            var first = _lastPos.Count == 0;
+            var origin = IconsOrigin();
+            var dirty = new HashSet<FenceWindow>();
+            var changed = false;
+            var present = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+            foreach (var icon in icons)
+            {
+                present.Add(icon.Key);
+                var had = _lastPos.TryGetValue(icon.Key, out var last);
+                var moved = had && (Math.Abs(last.X - icon.X) > 3 || Math.Abs(last.Y - icon.Y) > 3);
+                var isNew = !had && !first;
+                _lastPos[icon.Key] = new NativeMethods.POINT(icon.X, icon.Y);
+
+                var member = FenceOf(icon.Key);
+                var memberWindow = member == null ? null : WindowFor(member);
+                if ((moved && reason == UserAction) || isNew)
+                {
+                    // Centre de l'icône à l'écran.
+                    var x = icon.X + origin.X + _spacing.X / 2;
+                    var y = icon.Y + origin.Y + _spacing.Y / 3;
+                    var target = ZoneAt(x, y);
+                    if (target?.Config != member || (target != null && member!.SortBy == FenceSorts.Added))
+                    {
+                        if (member != null)
+                        {
+                            member.Items.RemoveAll(k => string.Equals(k, icon.Key, StringComparison.OrdinalIgnoreCase));
+                            if (memberWindow != null)
+                            {
+                                dirty.Add(memberWindow);
+                            }
+                        }
+                        if (target != null)
+                        {
+                            var items = target.Config.Items;
+                            if (target.Config.SortBy == FenceSorts.Added)
+                            {
+                                // Rang d'affichage → rang dans la liste (les icônes absentes du bureau ne sont pas affichées).
+                                var shown = items.Where(k => _lastPos.ContainsKey(k)).ToList();
+                                var index = DropIndex(target, x, y, shown.Count);
+                                var insertAt = index < shown.Count ? items.IndexOf(shown[index]) : items.Count;
+                                items.Insert(Math.Max(0, insertAt), icon.Key);
+                            }
+                            else
+                            {
+                                items.Add(icon.Key);
+                            }
+                            dirty.Add(target);
+                        }
+                        changed = true;
+                    }
+                    else if (memberWindow != null)
+                    {
+                        // Déplacée à l'intérieur de sa zone triée : elle reprend sa place.
+                        dirty.Add(memberWindow);
+                    }
+                }
+                else if (moved && memberWindow != null)
+                {
+                    dirty.Add(memberWindow);
+                }
+            }
+
+            foreach (var key in _lastPos.Keys.Where(k => !present.Contains(k)).ToList())
+            {
+                _lastPos.Remove(key);
+            }
+            // Fichiers supprimés : ils quittent leur zone.
+            foreach (var fence in _config.Fences)
+            {
+                if (fence.Items.RemoveAll(k => !present.Contains(k) && IsFileKey(k) && !DesktopIcons.Exists(k)) > 0)
+                {
+                    changed = true;
+                    var window = WindowFor(fence);
+                    if (window != null)
+                    {
+                        dirty.Add(window);
+                    }
+                }
+            }
+
+            foreach (var window in first ? _windows.ToList() : dirty.ToList())
+            {
+                Layout(window);
+            }
+            if (changed)
+            {
+                RequestSave();
+            }
         }
 
-        /// <summary>Met dans la zone « Bureau » toutes les icônes du bureau qui ne sont dans aucune zone.</summary>
-        private void CollectUnassignedItems()
+        /// <summary>Toutes les 100 ms : survol des zones, fin d'un glisser-déposer, santé du bureau.</summary>
+        private void OnTick()
         {
-            foreach (var path in DesktopIcons.ListItems())
+            if (_stopping)
             {
-                AddToCatchAll(path);
+                return;
+            }
+            _tickCount++;
+
+            // Bouton gauche relâché : l'utilisateur vient peut-être de déposer une icône.
+            var down = (NativeMethods.GetAsyncKeyState(NativeMethods.VK_LBUTTON) & 0x8000) != 0;
+            if (_mouseWasDown && !down)
+            {
+                RequestScan(UserAction);
+            }
+            _mouseWasDown = down;
+
+            if (NativeMethods.GetCursorPos(out var cursor))
+            {
+                foreach (var window in _windows)
+                {
+                    var r = window.BoundsPx;
+                    window.SetHover(cursor.X >= r.Left && cursor.X < r.Right && cursor.Y >= r.Top && cursor.Y < r.Bottom);
+                }
+            }
+
+            // Toutes les 2 secondes : Explorateur redémarré ? icônes déplacées par Windows ?
+            if (_tickCount % 20 == 0)
+            {
+                var broken = (_iconsWindow != IntPtr.Zero && !NativeMethods.IsWindow(_iconsWindow)) ||
+                             _windows.Any(w => w.Backdrop?.IsBroken == true);
+                if (broken)
+                {
+                    ReconnectDesktop();
+                }
+                else if (!_scanTimer.IsEnabled && !down)
+                {
+                    Scan(Background);
+                }
             }
         }
 
@@ -679,8 +838,8 @@ namespace Windows4Windows.Services
                         IncludeSubdirectories = false,
                         NotifyFilter = NotifyFilters.FileName | NotifyFilters.DirectoryName
                     };
-                    watcher.Created += (_, e) => OnUi(() => OnCreated(e.FullPath));
-                    watcher.Deleted += (_, e) => OnUi(() => OnDeleted(e.FullPath));
+                    watcher.Created += (_, _) => OnUi(() => RequestScan(Background, 600));
+                    watcher.Deleted += (_, _) => OnUi(() => RequestScan(Background, 600));
                     watcher.Renamed += (_, e) => OnUi(() => OnRenamed(e.OldFullPath, e.FullPath));
                     watcher.EnableRaisingEvents = true;
                     _watchers.Add(watcher);
@@ -696,51 +855,21 @@ namespace Windows4Windows.Services
         private static void OnUi(Action action) =>
             Application.Current?.Dispatcher.BeginInvoke(action);
 
-        private void OnCreated(string path)
-        {
-            if (!_config.HideDesktopIcons || !DesktopIcons.Exists(path) || !DesktopIcons.IsVisibleEntry(path))
-            {
-                return;
-            }
-            AddToCatchAll(path);
-            RequestSave();
-        }
-
-        private void OnDeleted(string path)
-        {
-            _config.ProtectedByApp.RemoveAll(p => string.Equals(p, path, StringComparison.OrdinalIgnoreCase));
-            RemoveItemEverywhere(path);
-            RequestSave();
-        }
-
+        /// <summary>Fichier renommé (sur le bureau ou dans l'Explorateur) : il reste dans sa zone.</summary>
         private void OnRenamed(string oldPath, string newPath)
         {
-            // Étapes intermédiaires d'un renommage fait par l'app (changement de majuscules).
-            if (oldPath.EndsWith(".w4w-tmp", StringComparison.OrdinalIgnoreCase) ||
-                newPath.EndsWith(".w4w-tmp", StringComparison.OrdinalIgnoreCase))
+            if (_lastPos.Remove(oldPath, out var position))
             {
-                return;
+                _lastPos[newPath] = position;
             }
-            var fence = _config.Fences.FirstOrDefault(f => f.Items.Contains(oldPath, StringComparer.OrdinalIgnoreCase));
-            if (fence == null)
+            var fence = FenceOf(oldPath);
+            if (fence != null)
             {
-                // Déjà traité (renommage fait par l'app elle-même) : rien à faire.
-                if (_config.Fences.Any(f => f.Items.Contains(newPath, StringComparer.OrdinalIgnoreCase)))
-                {
-                    return;
-                }
-                OnCreated(newPath);
-                return;
+                var index = fence.Items.FindIndex(p => string.Equals(p, oldPath, StringComparison.OrdinalIgnoreCase));
+                fence.Items[index] = newPath;
+                RequestSave();
             }
-            var protectedIndex = _config.ProtectedByApp.FindIndex(p => string.Equals(p, oldPath, StringComparison.OrdinalIgnoreCase));
-            if (protectedIndex >= 0)
-            {
-                _config.ProtectedByApp[protectedIndex] = newPath;
-            }
-            var index = fence.Items.FindIndex(p => string.Equals(p, oldPath, StringComparison.OrdinalIgnoreCase));
-            fence.Items[index] = newPath;
-            WindowFor(fence)?.ReplaceItem(oldPath, newPath);
-            RequestSave();
+            RequestScan(Background, 600);
         }
 
         // --- Enregistrement ---

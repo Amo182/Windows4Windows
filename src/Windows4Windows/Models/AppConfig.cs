@@ -10,8 +10,14 @@ namespace Windows4Windows.Models
 
         public AppSettings Settings { get; set; } = new();
 
-        /// <summary>Masquer les icônes Windows du bureau (elles restent visibles dans les zones).</summary>
+        /// <summary>Ancien mode (jusqu'à V0.7) : icônes Windows du bureau masquées. Réaffichées au démarrage.</summary>
         public bool HideDesktopIcons { get; set; }
+
+        /// <summary>
+        /// Options d'origine du bureau (organisation automatique, alignement sur la grille), mémorisées avant que l'app
+        /// les désactive. Remises à la désinstallation.
+        /// </summary>
+        public uint? OriginalDesktopFlags { get; set; }
 
         /// <summary>
         /// Fichiers déplacés du bureau vers le dossier de rangement : chemin rangé → chemin d'origine sur le bureau.
