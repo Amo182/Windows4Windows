@@ -62,7 +62,7 @@ namespace Windows4Windows
         public double Scale => VisualTreeHelper.GetDpi(this).DpiScaleX;
 
         /// <summary>Rectangle complet de la zone (barre de titre + corps), en pixels écran.</summary>
-        public NativeMethods.RECT BoundsPx
+        internal NativeMethods.RECT BoundsPx
         {
             get
             {

@@ -13,7 +13,7 @@ namespace Windows4Windows.Services
     /// Les positions sont en pixels, dans le repère de la fenêtre des icônes du bureau.
     /// Si l'Explorateur redémarre, la connexion est refaite automatiquement à l'appel suivant.
     /// </summary>
-    public sealed class DesktopView
+    internal sealed class DesktopView
     {
         private const uint SVGIO_ALLVIEW = 0x00000002;
         private const uint SVSI_POSITIONITEM = 0x00000080;
