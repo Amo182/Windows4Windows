@@ -17,11 +17,14 @@ namespace Windows4Windows
     {
         private readonly HwndSource _source;
         private readonly IntPtr _parent;
+        private readonly IntPtr _above;
         private readonly SolidColorBrush _fill = new(Colors.Transparent);
 
-        public ZoneBackdrop(IntPtr layer)
+        public ZoneBackdrop(DesktopLayer.Target target)
         {
+            var layer = target.Parent;
             _parent = layer;
+            _above = target.Above;
             Frame = new Border { Background = _fill, BorderThickness = new Thickness(1) };
             AccentBar = new Border { Height = 3, VerticalAlignment = VerticalAlignment.Top, Visibility = Visibility.Collapsed };
             var root = new Grid();
@@ -48,6 +51,17 @@ namespace Windows4Windows
                 _source.CompositionTarget.BackgroundColor = Colors.Transparent;
             }
             IsBehindIcons = behindIcons;
+            if (behindIcons)
+            {
+                // Le style WS_CHILD peut être retiré par WPF à la création : on le garantit.
+                var style = NativeMethods.GetWindowLong(_source.Handle, NativeMethods.GWL_STYLE);
+                NativeMethods.SetWindowLong(_source.Handle, NativeMethods.GWL_STYLE,
+                    (style | NativeMethods.WS_CHILD) & ~NativeMethods.WS_POPUP);
+                if (NativeMethods.GetParent(_source.Handle) != layer)
+                {
+                    NativeMethods.SetParent(_source.Handle, layer);
+                }
+            }
         }
 
         public Border Frame { get; }
@@ -84,9 +98,12 @@ namespace Windows4Windows
             {
                 NativeMethods.ScreenToClient(_parent, ref origin);
             }
-            NativeMethods.SetWindowPos(_source.Handle, IsBehindIcons ? IntPtr.Zero : NativeMethods.HWND_BOTTOM,
+            // Bureau 24H2+ : juste sous les icônes. Ancien bureau : l'ordre dans le calque n'a pas d'importance.
+            var insertAfter = IsBehindIcons ? _above : NativeMethods.HWND_BOTTOM;
+            var keepOrder = IsBehindIcons && _above == IntPtr.Zero;
+            NativeMethods.SetWindowPos(_source.Handle, insertAfter,
                 origin.X, origin.Y, Math.Max(1, width), Math.Max(1, height),
-                NativeMethods.SWP_NOACTIVATE | (IsBehindIcons ? NativeMethods.SWP_NOZORDER : 0));
+                NativeMethods.SWP_NOACTIVATE | (keepOrder ? NativeMethods.SWP_NOZORDER : 0));
         }
 
         public void Dispose()
