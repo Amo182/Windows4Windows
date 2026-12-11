@@ -3,6 +3,12 @@
 Toutes les évolutions de Windows4Windows, version par version.
 Numérotation **Vx.y.z** : x = version majeure, y = nouvelles fonctionnalités, z = corrections.
 
+## [V0.8.2] - 2026-12-11
+
+### Corrections
+- Fond des zones toujours invisible sur Windows 11 24H2 et plus : il est maintenant dessiné comme les fonds
+  d'écran animés (fenêtre opaque rendue translucide en entier, coins découpés), technique compatible avec ce bureau.
+
 ## [V0.8.1] - 2026-12-11
 
 ### Corrections

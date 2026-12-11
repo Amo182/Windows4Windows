@@ -263,6 +263,7 @@ namespace Windows4Windows
             if (Backdrop != null)
             {
                 Backdrop.Frame.CornerRadius = new CornerRadius(radius);
+                Backdrop.CornerRadiusPx = (int)Math.Round(radius * Scale);
                 Backdrop.Frame.BorderBrush = frameBrush;
                 Backdrop.Frame.BorderThickness = frameThickness;
                 Backdrop.AccentBar.CornerRadius = new CornerRadius(radius, radius, 0, 0);
