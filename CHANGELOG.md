@@ -3,6 +3,12 @@
 Toutes les évolutions de Windows4Windows, version par version.
 Numérotation **Vx.y.z** : x = version majeure, y = nouvelles fonctionnalités, z = corrections.
 
+## [V0.8.3] - 2026-12-11
+
+### Diagnostic
+- Le journal décrit l'organisation des fenêtres du bureau quelques secondes après le lancement
+  (calques de Windows, fond de chaque zone, position attendue), pour trouver pourquoi le fond des zones reste invisible.
+
 ## [V0.8.2] - 2026-12-11
 
 ### Corrections

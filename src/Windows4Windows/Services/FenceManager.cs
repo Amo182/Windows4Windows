@@ -144,6 +144,13 @@ namespace Windows4Windows.Services
             StartupRegistration.Apply(_config.Settings.StartWithWindows);
             WatchDesktop();
             _tick.Start();
+            var diagnostic = new DispatcherTimer { Interval = TimeSpan.FromSeconds(4) };
+            diagnostic.Tick += (_, _) =>
+            {
+                diagnostic.Stop();
+                WriteDiagnostics();
+            };
+            diagnostic.Start();
             // Premier placement des icônes une fois les zones affichées.
             Application.Current.Dispatcher.BeginInvoke(new Action(() => Scan(Background)), DispatcherPriority.ApplicationIdle);
             RequestSave();
@@ -224,6 +231,11 @@ namespace Windows4Windows.Services
             }
             Scan(Background);
         }
+
+        private void WriteDiagnostics() =>
+            DesktopDiagnostics.Write(
+                _windows.Select(w => (w.Config.Title, w.Backdrop?.Handle ?? IntPtr.Zero, w.BoundsPx)).ToList(),
+                _spacing, _iconsWindow);
 
         // --- Migration depuis les anciennes versions (fichiers cachés ou déplacés) ---
 
