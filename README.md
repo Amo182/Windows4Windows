@@ -14,16 +14,25 @@ Version portable : `Windows4Windows-Vx.y.z.exe` se lance sans installation (sans
 
 Pour quitter : clic droit sur l'icône près de l'horloge, puis **Quitter**.
 
+### Utilisation
+
+- Glisser une icône du bureau dans une zone l'y range ; la glisser hors de la zone l'en sort.
+- Les fichiers ne sont ni déplacés ni cachés : ce sont les vraies icônes du bureau, alignées dans la zone.
+- Déplacer une zone (par sa barre de titre) déplace ses icônes. Ses bords gauche et droit l'élargissent ;
+  sa hauteur suit le nombre d'icônes.
+- Au premier lancement, l'app désactive « Organiser automatiquement les icônes » et « Aligner les icônes sur la grille »
+  (sinon Windows replacerait les icônes). Ces options sont remises à la désinstallation.
+
 ### Icônes devenues invisibles
 
-Les éléments rangés dans une zone restent à leur place sur le bureau, avec les attributs Caché + Système.
-Si une icône reste invisible (configuration perdue, version portable supprimée…) :
+Les versions V0.4.2 à V0.7.0 cachaient les fichiers rangés (attributs Caché + Système). Depuis la V0.8.0,
+ils sont rendus visibles au lancement. Si une icône reste invisible :
 
 1. Menu de l'icône près de l'horloge > **Réparer les icônes invisibles…** ;
 2. ou, sans l'app, dans une invite de commandes : `attrib -h -s "%USERPROFILE%\Desktop\nom de l'élément"`.
 
 Le journal d'erreurs se trouve dans `%LOCALAPPDATA%\Windows4Windows\logs` (menu > **Ouvrir le journal d'erreurs**).
-Pour désinstaller : Paramètres Windows > Applications. Les fichiers rangés dans les zones retournent sur le bureau.
+Pour désinstaller : Paramètres Windows > Applications. Les icônes restent sur le bureau, à leur place.
 
 ## Feuille de route
 

@@ -2,6 +2,6 @@
   <!-- Version unique de l'application. Format : MAJEUR.MINEUR.CORRECTIF (affiché Vx.y.z). -->
   <!-- À chaque nouvelle version : modifier ce numéro ET ajouter une section dans CHANGELOG.md. -->
   <PropertyGroup>
-    <Version>0.7.0</Version>
+    <Version>0.8.0</Version>
   </PropertyGroup>
 </Project>
