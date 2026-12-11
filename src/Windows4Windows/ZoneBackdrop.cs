@@ -65,7 +65,10 @@ namespace Windows4Windows
             {
                 NativeMethods.SetWindowLong(hwnd, NativeMethods.GWL_STYLE,
                     NativeMethods.WS_CHILD | NativeMethods.WS_CLIPSIBLINGS);
-                NativeMethods.SetParent(hwnd, _parent);
+                if (NativeMethods.SetParent(hwnd, _parent) == IntPtr.Zero)
+                {
+                    Log.Error($"SetParent du fond refusé (erreur Windows {System.Runtime.InteropServices.Marshal.GetLastWin32Error()})");
+                }
             }
             NativeMethods.ShowWindow(hwnd, NativeMethods.SW_SHOWNOACTIVATE);
 
@@ -75,6 +78,9 @@ namespace Windows4Windows
         public Border Frame { get; }
         public Border AccentBar { get; }
         public bool IsBehindIcons { get; }
+
+        /// <summary>Fenêtre du fond (pour le diagnostic).</summary>
+        public IntPtr Handle => _source.IsDisposed ? IntPtr.Zero : _source.Handle;
 
         /// <summary>Rayon des coins, en pixels écran.</summary>
         public int CornerRadiusPx
