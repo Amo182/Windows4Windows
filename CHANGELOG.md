@@ -3,6 +3,15 @@
 Toutes les évolutions de Windows4Windows, version par version.
 Numérotation **Vx.y.z** : x = version majeure, y = nouvelles fonctionnalités, z = corrections.
 
+## [V0.8.5] - 2026-12-11
+
+### Corrections
+- Fond des zones : WPF continuait de retirer l'option « fenêtre transparente ». Le fond est désormais une fenêtre
+  Windows simple, dessinée sans WPF (fond uni, bordure, bandeau de couleur), seule façon de s'afficher sous les icônes
+  de Windows 11 24H2 et plus.
+- Une icône déposée dans une zone pouvait rester là où on l'avait lâchée (sur la barre de titre) : elle est replacée
+  une seconde fois peu après le dépôt.
+
 ## [V0.8.4] - 2026-12-11
 
 ### Corrections

@@ -217,15 +217,13 @@ namespace Windows4Windows
             TitleText.FontWeight = FontWeights.SemiBold;
             CountBadge.Visibility = settings.ShowCount ? Visibility.Visible : Visibility.Collapsed;
 
-            var frameBrush = (Brush)Brushes.Transparent;
-            var frameThickness = new Thickness(1);
-            var showAccentBar = false;
-            var accentBar = Colors.Transparent;
+            Color? frameColor = null;
+            Color? accentBar = null;
 
             switch (_style)
             {
                 case FenceStyles.Acrylic:
-                    frameBrush = new SolidColorBrush(WithAlpha(white, 0.25));
+                    frameColor = WithAlpha(white, 0.25);
                     TitleBar.Background = new SolidColorBrush(accent.HasValue ? WithAlpha(accent.Value, 0.4) : WithAlpha(white, 0.12));
                     TitleBar.BorderThickness = new Thickness(0, 0, 0, 1);
                     TitleBar.BorderBrush = new SolidColorBrush(WithAlpha(white, 0.15));
@@ -238,21 +236,18 @@ namespace Windows4Windows
                     TitleBar.CornerRadius = new CornerRadius(0);
                     TitleText.FontWeight = FontWeights.Normal;
                     CountBadge.Visibility = Visibility.Collapsed;
-                    frameThickness = new Thickness(0);
                     break;
 
                 case FenceStyles.Cards:
                     var cardAccent = accent ?? DefaultAccent();
-                    frameThickness = new Thickness(0);
                     TitleBar.Background = new SolidColorBrush(Color.FromArgb(1, 0, 0, 0));
                     AccentDot.Background = new SolidColorBrush(cardAccent);
                     AccentDot.Visibility = Visibility.Visible;
-                    showAccentBar = true;
                     accentBar = cardAccent;
                     break;
 
                 default: // Classique
-                    frameBrush = new SolidColorBrush(WithAlpha(white, 0.33));
+                    frameColor = WithAlpha(white, 0.33);
                     TitleBar.Background = new SolidColorBrush(accent.HasValue ? WithAlpha(accent.Value, 0.55) : WithAlpha(white, 0.2));
                     TitleText.HorizontalAlignment = HorizontalAlignment.Center;
                     TitleText.FontWeight = FontWeights.Normal;
@@ -262,13 +257,7 @@ namespace Windows4Windows
             _fillColor = ParseColor(settings.Color);
             if (Backdrop != null)
             {
-                Backdrop.Frame.CornerRadius = new CornerRadius(radius);
-                Backdrop.CornerRadiusPx = (int)Math.Round(radius * Scale);
-                Backdrop.Frame.BorderBrush = frameBrush;
-                Backdrop.Frame.BorderThickness = frameThickness;
-                Backdrop.AccentBar.CornerRadius = new CornerRadius(radius, radius, 0, 0);
-                Backdrop.AccentBar.Background = new SolidColorBrush(accentBar);
-                Backdrop.AccentBar.Visibility = showAccentBar ? Visibility.Visible : Visibility.Collapsed;
+                Backdrop.SetLook(frameColor, accentBar, (int)Math.Round(radius * Scale));
                 Backdrop.SetFill(WithAlpha(_fillColor, TargetOpacity(settings)), false);
             }
             RefreshTitle();
