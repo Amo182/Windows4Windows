@@ -3,6 +3,12 @@
 Toutes les évolutions de Windows4Windows, version par version.
 Numérotation **Vx.y.z** : x = version majeure, y = nouvelles fonctionnalités, z = corrections.
 
+## [V0.8.4] - 2026-12-11
+
+### Corrections
+- Fond des zones enfin visible sur Windows 11 24H2 et plus : WPF retirait à la fenêtre du fond l'option
+  « fenêtre transparente » (WS_EX_LAYERED), indispensable pour s'afficher sous les icônes de ce bureau.
+
 ## [V0.8.3] - 2026-12-11
 
 ### Corrections

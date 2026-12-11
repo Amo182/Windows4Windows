@@ -59,7 +59,14 @@ namespace Windows4Windows
             };
             _source = new HwndSource(parameters) { RootVisual = root };
             var hwnd = _source.Handle;
-            NativeMethods.SetLayeredWindowAttributes(hwnd, 0, 0, LWA_ALPHA);
+            // WPF retire WS_EX_LAYERED à la création : on le remet. Sans lui, Windows 11 24H2+ ne dessine pas
+            // une fenêtre enfant de Progman (qui n'a plus de surface de dessin propre).
+            NativeMethods.SetWindowLong(hwnd, NativeMethods.GWL_EXSTYLE,
+                NativeMethods.GetWindowLong(hwnd, NativeMethods.GWL_EXSTYLE) | exStyle);
+            if (!NativeMethods.SetLayeredWindowAttributes(hwnd, 0, 0, LWA_ALPHA))
+            {
+                Log.Error($"Transparence du fond refusée (erreur Windows {System.Runtime.InteropServices.Marshal.GetLastWin32Error()})");
+            }
 
             if (IsBehindIcons)
             {
