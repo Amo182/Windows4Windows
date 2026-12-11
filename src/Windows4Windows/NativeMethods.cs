@@ -164,6 +164,7 @@ namespace Windows4Windows
         public const int WS_EX_TRANSPARENT = 0x00000020;
         public const int WS_EX_LAYERED = 0x00080000;
         public const int WS_EX_NOACTIVATE = 0x08000000;
+        public const int WS_EX_NOREDIRECTIONBITMAP = 0x00200000;
         public const uint SMTO_NORMAL = 0x0000;
         public const int VK_LBUTTON = 0x01;
 
@@ -215,6 +216,9 @@ namespace Windows4Windows
 
         [DllImport("user32.dll")]
         public static extern IntPtr SetParent(IntPtr child, IntPtr newParent);
+
+        [DllImport("user32.dll")]
+        public static extern IntPtr GetParent(IntPtr hWnd);
 
         [DllImport("shell32.dll", CharSet = CharSet.Unicode)]
         public static extern int SHGetNameFromIDList(IntPtr pidl, uint sigdn, out IntPtr name);

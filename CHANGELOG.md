@@ -3,6 +3,12 @@
 Toutes les évolutions de Windows4Windows, version par version.
 Numérotation **Vx.y.z** : x = version majeure, y = nouvelles fonctionnalités, z = corrections.
 
+## [V0.8.1] - 2026-12-11
+
+### Corrections
+- Windows 11 24H2 et plus récent : le fond des zones (et donc les couleurs du style) ne s'affichait pas.
+  Sur ces versions, il est maintenant placé directement sous les icônes du bureau.
+
 ## [V0.8.0] - 2026-12-11
 
 Refonte du rangement, à la manière de Fences : les zones utilisent les **vraies icônes du bureau**.

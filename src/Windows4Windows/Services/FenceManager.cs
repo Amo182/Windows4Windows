@@ -43,7 +43,7 @@ namespace Windows4Windows.Services
         private bool _desktopReady;
         private bool _desktopErrorLogged;
         private IntPtr _iconsWindow;
-        private IntPtr _layer;
+        private DesktopLayer.Target _layer;
         private NativeMethods.POINT _spacing = new(75, 100);
         private bool _mouseWasDown;
         private int _tickCount;
@@ -191,7 +191,7 @@ namespace Windows4Windows.Services
                     Log.Info("Organisation automatique et alignement des icônes du bureau désactivés");
                 }
                 _layer = DesktopLayer.FindLayerBehindIcons();
-                if (_layer == IntPtr.Zero)
+                if (_layer.Parent == IntPtr.Zero)
                 {
                     Log.Error("Calque derrière les icônes introuvable : fond des zones affiché par-dessus les icônes");
                 }
@@ -454,7 +454,7 @@ namespace Windows4Windows.Services
                 Log.Error("Fond de zone derrière les icônes impossible, affichage par-dessus", ex);
                 try
                 {
-                    return new ZoneBackdrop(IntPtr.Zero);
+                    return new ZoneBackdrop(default);
                 }
                 catch (Exception inner)
                 {
