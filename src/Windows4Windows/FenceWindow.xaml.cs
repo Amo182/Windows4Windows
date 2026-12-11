@@ -471,7 +471,7 @@ namespace Windows4Windows
             if (_dragging)
             {
                 _dragging = false;
-                _manager.OnZoneMoved(this, false);
+                _manager.OnZoneDragEnded(this);
             }
         }
 

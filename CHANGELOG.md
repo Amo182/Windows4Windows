@@ -5,6 +5,10 @@ Numérotation **Vx.y.z** : x = version majeure, y = nouvelles fonctionnalités, 
 
 ## [V0.8.3] - 2026-12-11
 
+### Corrections
+- Après le déplacement rapide d'une zone, ses icônes restaient en retard et chevauchaient la barre de titre :
+  elles sont replacées à la fin du déplacement, et le relâchement de la souris n'est plus pris pour un dépôt d'icône.
+
 ### Diagnostic
 - Le journal décrit l'organisation des fenêtres du bureau quelques secondes après le lancement
   (calques de Windows, fond de chaque zone, position attendue), pour trouver pourquoi le fond des zones reste invisible.

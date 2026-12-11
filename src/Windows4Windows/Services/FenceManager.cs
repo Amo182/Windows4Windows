@@ -48,6 +48,7 @@ namespace Windows4Windows.Services
         private bool _mouseWasDown;
         private int _tickCount;
         private DateTime _lastDragLayout;
+        private DateTime _ignoreDropsUntil;
 
         public FenceManager()
         {
@@ -66,7 +67,7 @@ namespace Windows4Windows.Services
             _scanTimer.Tick += (_, _) =>
             {
                 _scanTimer.Stop();
-                var reason = _pendingScan;
+                var reason = DateTime.UtcNow < _ignoreDropsUntil ? Background : _pendingScan;
                 _pendingScan = Background;
                 Scan(reason);
             };
@@ -490,9 +491,31 @@ namespace Windows4Windows.Services
             if (!dragging || DateTime.UtcNow - _lastDragLayout > TimeSpan.FromMilliseconds(90))
             {
                 _lastDragLayout = DateTime.UtcNow;
-                Layout(window);
+                Layout(window, !dragging);
             }
             RequestSave();
+        }
+
+        /// <summary>Fin du déplacement d'une zone par sa barre de titre.</summary>
+        public void OnZoneDragEnded(FenceWindow window)
+        {
+            OnZoneMoved(window, false);
+            // Fin du déplacement : le relâchement du bouton ne doit pas être pris pour un dépôt d'icône,
+            // et on replace encore les icônes un peu plus tard au cas où l'Explorateur aurait pris du retard.
+            _ignoreDropsUntil = DateTime.UtcNow.AddSeconds(1);
+            foreach (var delay in new[] { 250, 900 })
+            {
+                var timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(delay) };
+                timer.Tick += (_, _) =>
+                {
+                    timer.Stop();
+                    if (_windows.Contains(window))
+                    {
+                        Layout(window, true);
+                    }
+                };
+                timer.Start();
+            }
         }
 
         /// <summary>Largeur de zone (pixels) calée sur un nombre entier de colonnes d'icônes.</summary>
@@ -592,7 +615,7 @@ namespace Windows4Windows.Services
         }
 
         /// <summary>Aligne les icônes de la zone et ajuste sa hauteur à leur nombre.</summary>
-        private void Layout(FenceWindow window)
+        private void Layout(FenceWindow window, bool force = false)
         {
             var items = OrderedItems(window.Config);
             var grid = Grid(window);
@@ -612,7 +635,7 @@ namespace Windows4Windows.Services
                 var target = new NativeMethods.POINT(
                     grid.Left + i % grid.Columns * _spacing.X - origin.X,
                     grid.Top + i / grid.Columns * _spacing.Y - origin.Y);
-                if (!_lastPos.TryGetValue(items[i], out var current) || current.X != target.X || current.Y != target.Y)
+                if (force || !_lastPos.TryGetValue(items[i], out var current) || current.X != target.X || current.Y != target.Y)
                 {
                     targets[items[i]] = target;
                 }
